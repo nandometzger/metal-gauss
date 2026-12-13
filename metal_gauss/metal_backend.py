@@ -21,6 +21,7 @@ float64. These kernels are never trusted on their own.
 from __future__ import annotations
 
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -61,14 +62,32 @@ def stale_lock_message(build_dir, now: float | None = None) -> str | None:
             f"    rm {lock}")
 
 
-def _warn_about_lock() -> None:
-    """Say what the wait inside torch's `load` never says. Never fatal."""
+def build_directory() -> str | None:
+    """Where the extension is built: torch's usual place, one per torch version.
+
+    torch's default is `<root>/py313_cpu/metal_gauss_metal` whatever the torch
+    version, so two environments with different torches share one directory
+    and one `.so`. Each switch rebuilds it, and a build in one environment
+    replaces the binary the other one built, without a word (#47). Putting the
+    torch version in the directory name keeps them apart.
+
+    None if torch's private helper is gone or fails; `load` then falls back to
+    torch's own default, which still works.
+    """
     try:
         from torch.utils.cpp_extension import _get_build_directory
 
-        message = stale_lock_message(_get_build_directory("metal_gauss_metal", False))
+        tag = re.sub(r"[^A-Za-z0-9._-]", "_", torch.__version__)
+        return _get_build_directory(f"metal_gauss_metal-torch{tag}", False)
     except Exception:                    # a private torch helper; not worth dying for
+        return None
+
+
+def _warn_about_lock(build_dir: str | None) -> None:
+    """Say what the wait inside torch's `load` never says. Never fatal."""
+    if build_dir is None:
         return
+    message = stale_lock_message(build_dir)
     if message is not None:
         print(f"metal-gauss: {message}", file=sys.stderr, flush=True)
 
@@ -90,10 +109,12 @@ def _load():
 
     from torch.utils.cpp_extension import load
 
-    _warn_about_lock()
+    build_dir = build_directory()
+    _warn_about_lock(build_dir)
     _ext = load(
         name="metal_gauss_metal",
         sources=[str(_HERE / "csrc" / "rasterize.mm")],
+        build_directory=build_dir,
         extra_cflags=["-std=c++20", "-ObjC++"],
         extra_ldflags=["-framework", "Metal", "-framework", "Foundation"],
         verbose=False,
