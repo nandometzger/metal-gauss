@@ -32,11 +32,9 @@ from bench.provenance import env as _env  # noqa: E402
 
 
 def ext_cache_dir() -> Path | None:
-    try:
-        from torch.utils.cpp_extension import _get_build_directory
-        return Path(_get_build_directory("metal_gauss_metal", False))
-    except Exception:
-        return None
+    from metal_gauss.metal_backend import build_directory
+    d = build_directory()
+    return Path(d) if d else None
 
 
 def one(scene: Path, steps: int) -> dict:

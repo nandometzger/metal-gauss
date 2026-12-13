@@ -48,11 +48,11 @@ torch::Tensor scale(torch::Tensor input, double k) {
     @autoreleasepool {
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         id<MTLComputePipelineState> pso = pipeline(dev);
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
-        TORCH_CHECK(cb, "no MPS command buffer");
         dispatch_queue_t q = torch::mps::get_dispatch_queue();
 
+        // Fetch the command buffer on the MPS queue: torch 2.15 asserts it.
         dispatch_sync(q, ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso];
             [enc setBuffer:at::native::mps::getMTLBufferStorage(input) offset:input.storage_offset()*sizeof(float) atIndex:0];

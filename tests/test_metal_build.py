@@ -52,3 +52,26 @@ def test_an_old_lock_is_named_as_stale_and_says_what_to_do(tmp_path):
     assert str(lock) in message
     assert "stale" in message.lower()
     assert "delete" in message.lower() or "remove" in message.lower()
+
+
+def test_each_torch_version_builds_in_its_own_directory(tmp_path, monkeypatch):
+    """Two environments with different torches must not share one `.so` (#47).
+
+    torch's own default directory ignores the torch version, so a build in one
+    environment silently replaced the binary the other had built.
+    """
+    import torch
+
+    from metal_gauss.metal_backend import build_directory
+
+    monkeypatch.setenv("TORCH_EXTENSIONS_DIR", str(tmp_path))
+    monkeypatch.setattr(torch, "__version__", "2.14.0")
+    old = build_directory()
+    monkeypatch.setattr(torch, "__version__", "2.15.0+cpu")
+    new = build_directory()
+
+    assert old is not None and new is not None
+    assert old != new
+    assert os.path.dirname(old) == os.path.dirname(new) == str(tmp_path)
+    assert "2.14.0" in os.path.basename(old)
+    assert "+" not in os.path.basename(new), "the version is sanitised for a path"

@@ -13,6 +13,12 @@
 
 using at::native::mps::getMTLBufferStorage;
 
+// Every dispatch below fetches torch's command buffer *inside* the
+// dispatch_sync onto torch's MPS queue, never before it. torch 2.15's
+// getCommandBuffer() asserts it runs on that queue (dispatch_assert_queue), so
+// fetching it from the calling thread kills the process with SIGTRAP (#47).
+// Earlier torch versions accept either order.
+
 static id<MTLLibrary> gLib = nil;
 static NSMutableDictionary* gPipelines = nil;
 
@@ -92,8 +98,8 @@ std::vector<torch::Tensor> rasterize_forward(
     auto out_n     = torch::zeros({H, W}, iopt);
 
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:p];
             SETBUF(enc, uv, 0);           SETBUF(enc, conic, 1);
@@ -124,8 +130,8 @@ std::vector<torch::Tensor> pack_intersections(
     if (M == 0) return {p_xy_opac, p_conic, p_rgb};
 
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("pack_intersections")];
             SETBUF(enc, uv, 0);         SETBUF(enc, conic, 1);
@@ -168,8 +174,8 @@ std::vector<torch::Tensor> rasterize_backward(
     grad_alpha = grad_alpha.contiguous();
 
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:p];
             SETBUF(enc, uv, 0);          SETBUF(enc, conic, 1);
@@ -262,8 +268,8 @@ std::vector<torch::Tensor> preprocess_forward(
                              cam_center, N, W, H, sh_degree);
     setShLayout(P, sh, sh_rest);
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("preprocess_forward")];
             SETBUF(enc, means, 0); SETBUF(enc, quats, 1); SETBUF(enc, scales, 2);
@@ -306,8 +312,8 @@ std::vector<torch::Tensor> preprocess_backward(
     setShLayout(P, sh, sh_rest);
     d_uv = d_uv.contiguous(); d_conic = d_conic.contiguous(); d_color = d_color.contiguous();
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("preprocess_backward")];
             SETBUF(enc, means, 0); SETBUF(enc, quats, 1); SETBUF(enc, scales, 2);
@@ -342,8 +348,8 @@ void adam_step(torch::Tensor p, torch::Tensor g, torch::Tensor m, torch::Tensor 
     };
 
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             id<MTLComputePipelineState> ps = pso("adam_step");
             [enc setComputePipelineState:ps];
@@ -363,8 +369,8 @@ static void ssim_dispatch(const char* kern, std::vector<torch::Tensor> bufs,
                           int64_t npix, int64_t stride)
 {
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             id<MTLComputePipelineState> ps = pso(kern);
             [enc setComputePipelineState:ps];
@@ -402,8 +408,8 @@ torch::Tensor ssim_stack_blur_h(torch::Tensor x, torch::Tensor y, torch::Tensor 
     TORCH_CHECK(x.numel() == 3 * H * W && y.numel() == x.numel(), "expected (H,W,3)");
     auto out = torch::empty({1, 15, H, W}, x.options());
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("ssim_stack_blur_h")];
             SETBUF(enc, x, 0); SETBUF(enc, y, 1); SETBUF(enc, w, 2); SETBUF(enc, out, 3);
@@ -423,8 +429,8 @@ torch::Tensor ssim_blur15(torch::Tensor src, torch::Tensor w, int64_t dir,
     checkMPS(src, "src"); checkMPS(w, "weights");
     auto out = torch::empty_like(src);
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("ssim_blur15")];
             SETBUF(enc, src, 0); SETBUF(enc, w, 1); SETBUF(enc, out, 2);
@@ -444,8 +450,8 @@ torch::Tensor ssim_chain_backward(torch::Tensor x, torch::Tensor y,
     checkMPS(x, "x"); checkMPS(y, "y"); checkMPS(d_stack, "d_stack");
     auto d_x = torch::empty_like(x);
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             [enc setComputePipelineState:pso("ssim_chain_backward")];
             SETBUF(enc, x, 0); SETBUF(enc, y, 1); SETBUF(enc, d_stack, 2); SETBUF(enc, d_x, 3);
@@ -466,8 +472,8 @@ static void bin_dispatch(const char* kern, std::vector<torch::Tensor> bufs,
                          BinParamsHost P, int bufIndexForParams)
 {
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             id<MTLComputePipelineState> ps = pso(kern);
             [enc setComputePipelineState:ps];
