@@ -1,0 +1,113 @@
+# Publishes to PyPI when a version tag is pushed. Nothing else triggers it.
+#
+# To release:
+#   1. Merge a PR that sets `version` in pyproject.toml, e.g. 0.3.0.
+#   2. Tag that commit on main and push the tag:
+#        git tag v0.3.0 origin/main && git push origin v0.3.0
+#   3. Approve the `pypi` deployment in the Actions tab. The environment has a
+#      required reviewer, so nothing reaches PyPI without that click.
+#
+# No token is stored anywhere: PyPI trusts this workflow file through trusted
+# publishing (pypi.org > metal-gauss > Publishing; workflow `release.yml`,
+# environment `pypi`). Renaming this file or the environment breaks that link.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the main-ancestry check needs history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: The tag names pyproject's version, on a commit in main
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          version = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != f"v{version}":
+              raise SystemExit(f"tag {tag} does not match pyproject.toml version {version}")
+          print(f"releasing {version}")
+          PY
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "tag $GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - name: Build the sdist and wheel
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+
+      - name: Check the distributions
+        # The wheel is pure Python, and the kernels are compiled on the user's
+        # Mac at first use, so a wheel without csrc/ installs fine and then
+        # fails on the first render. Check every source file made it in.
+        run: |
+          twine check --strict dist/*
+          python - <<'PY'
+          import glob, pathlib, zipfile
+          wheel, = glob.glob("dist/*.whl")
+          shipped = set(zipfile.ZipFile(wheel).namelist())
+          wanted = {p.as_posix() for p in pathlib.Path("metal_gauss/csrc").iterdir()
+                    if p.suffix in {".metal", ".mm"}}
+          missing = sorted(wanted - shipped)
+          if not wanted or missing:
+              raise SystemExit(f"{wheel} is missing kernel sources: {missing}")
+          print(f"{wheel}: {len(shipped)} files, all {len(wanted)} kernel sources")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/metal-gauss/
+    permissions:
+      id-token: write   # trusted publishing; no API token
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Create the release with the built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --generate-notes --verify-tag
