@@ -41,12 +41,15 @@ Source = "https://github.com/nandometzger/metal-gauss"
 metal-gauss-train = "metal_gauss.train:main"
 metal-gauss-render = "metal_gauss.render_path:main"
 metal-gauss-view = "metal_gauss.viewer:main"
+metal-gauss-convert = "metal_gauss.convert:main"
 
 [project.optional-dependencies]
 bench = []                      # pycolmap no longer needed; kept for compatibility
 train = []                      # pillow/scipy moved to core, pycolmap dropped
-test = ["pytest>=8.0", "pycolmap>=3.10"]  # cross-checks metal_gauss.colmap, in a torch-free subprocess
+test = ["pytest>=8.0", "pycolmap>=3.10",  # cross-checks metal_gauss.colmap, in a torch-free subprocess
+        "zstandard>=0.22; python_version < '3.14'"]  # SPZ version 4 fixtures
 viewer = ["viser>=1.1,<2"]
+spz = ["zstandard>=0.22; python_version < '3.14'"]  # reading SPZ version 4; writing needs nothing
 
 [build-system]
 requires = ["hatchling"]

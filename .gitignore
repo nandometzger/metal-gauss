@@ -7,6 +7,8 @@ build/
 
 # Trained splats: 141 MB per export, reproducible from the JSON curve
 *.ply
+# ...but not the few-KB test fixtures (tests/fixtures/spz/regenerate.py)
+!tests/fixtures/**/*.ply
 .pytest_cache/
 .ruff_cache/
 *.egg-info/

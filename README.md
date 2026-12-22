@@ -220,6 +220,28 @@ consistent one, which also runs at full speed.
 `--viewer` is off by default. The benchmark harness refuses reports from runs that used it, because
 the preview shares the GPU.
 
+## 🗜️ Share as .spz
+
+```bash
+metal-gauss-convert scene.ply scene.spz
+metal-gauss-train --colmap scene/sparse/0 --images scene/images --export scene.spz
+```
+
+[SPZ](https://github.com/nianticlabs/spz) is Niantic's compressed splat format, and it opens in
+SuperSplat, Spark and other web viewers. On a 600k-splat scene from this trainer, the 141.6 MB `.ply`
+becomes a 13.1 MB `.spz` (10.8× smaller), and renders of the two differ by 39–40 dB PSNR.
+`metal-gauss-render`, `metal-gauss-view` and the viewer's crop export take either format, chosen by
+the suffix.
+
+- **Lossy:** positions are kept to 1/4096 of a unit, colour and opacity to 8 bits, higher SH to 4–5
+  bits. Keep the `.ply` as the original.
+- **The reference's bytes:** the file is what Niantic's own converter writes from the same `.ply`, in
+  format version 3, which every SPZ reader opens. The tests check it against the reference library.
+- **Reading:** versions 2 to 4. Version 4 is zstd-compressed and needs `pip install
+  "metal-gauss[spz]"` before Python 3.14.
+- **Antialiasing:** a `--antialias` run exports with the format's flag set, so viewers apply the same
+  2D filter. A `.ply` cannot record that; for one, pass `--antialiased` to `metal-gauss-convert`.
+
 ## ⚠️ Caveats
 
 - msplat is **1.3–1.8× faster per step**. Our fixed startup at that end was ~8.4 s and is now

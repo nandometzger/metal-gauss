@@ -45,7 +45,7 @@ import torch
 
 from metal_gauss.api import render
 from metal_gauss.dataset import LazyViews
-from metal_gauss.io import Splats, load_ply, save_ply
+from metal_gauss.io import Splats, load_splats, save_splats
 from metal_gauss.keyframes import Keyframe, interpolate, preset
 from metal_gauss.schedule import format_duration
 from metal_gauss.render_path import (
@@ -683,7 +683,7 @@ class LiveView:
             self.crop_fit = gui.add_button("Reset to scene")
             self.crop_count = gui.add_markdown("")
             self.crop_out = gui.add_text("Cropped file", initial_value="cropped.ply")
-            self.crop_save = gui.add_button("Export cropped .ply")
+            self.crop_save = gui.add_button("Export cropped file (.ply or .spz)")
         self.status = gui.add_markdown("")
 
         # The box hangs off the gizmo, so dragging one moves both.
@@ -831,7 +831,7 @@ class LiveView:
     def _save_crop(self, batch: SplatBatch, path: str) -> None:
         kept = self._cropped(batch)
         try:
-            save_ply(kept.to_splats(), Path(path))
+            save_splats(kept.to_splats(), Path(path))
         except Exception as e:                       # a bad path, a full disk
             traceback.print_exc()
             self.crop_count.content = f"**export failed:** `{type(e).__name__}: {e}`"
@@ -1424,7 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="metal-gauss-view",
         description="Orbit a .ply in the browser, rendered on Metal.")
-    ap.add_argument("ply")
+    ap.add_argument("ply", help="a .ply or an .spz")
     ap.add_argument("--up", choices=UP_AXES, default="-y",
                     help="the scene's vertical axis. -y is the OpenCV world; a "
                          "scene trained with --blender is +z. Negative axes need "
@@ -1445,7 +1445,7 @@ def main(argv: list[str] | None = None) -> int:
     if not torch.backends.mps.is_available():
         raise SystemExit("metal-gauss-view renders on Metal and needs MPS.")
 
-    sp = load_ply(a.ply, device="mps")
+    sp = load_splats(a.ply, device="mps")
     print(f"{len(sp):,} splats, SH degree {sp.sh_degree}", file=sys.stderr)
     means = sp.means.detach().cpu()
     _, fov_h, eye, target = frame_cloud(means, "auto", a.up, a.convention, a.fov,
