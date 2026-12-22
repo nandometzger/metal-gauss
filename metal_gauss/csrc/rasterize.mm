@@ -393,8 +393,8 @@ void adam_step_rows(torch::Tensor p, torch::Tensor g, torch::Tensor m, torch::Te
     };
 
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
         dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             id<MTLComputePipelineState> ps = pso("adam_step_rows");
             [enc setComputePipelineState:ps];
