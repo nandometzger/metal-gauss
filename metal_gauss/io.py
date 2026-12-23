@@ -96,7 +96,8 @@ def load_ply(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Spla
 
 
 def splat_count(path: str | Path) -> int:
-    """How many splats a .ply or .spz holds. A .ply's header answers without its data."""
+    """How many splats a .ply or .spz holds. A binary .ply answers from its header
+    (plyfile maps the data, it does not read it); an ASCII one is parsed whole."""
     if _format(path) == ".spz":
         return len(load_splats(path))
     from plyfile import PlyData

@@ -183,7 +183,11 @@ def init_params_from_file(path, budget: int, device: str) -> tuple[dict, dict]:
       lossy anyway and is read through its activations.
     * SH: the trainer always holds degree 3. Missing bands are zero, which
       renders exactly as if absent; bands past 3 are dropped, since the
-      rasteriser draws at most degree 3.
+      rasteriser draws at most degree 3. `sh_degree_learnt` is the highest
+      band with any non-zero coefficient: an export that never reached band 3
+      still stores it, all zero, and warmup must not skip it.
+    * A file with non-finite values is refused: a NaN logit survives the
+      opacity sort, and a NaN anywhere trains into everything near it.
     * Above the budget, the most opaque splats are kept, in file order, ties to
       the earlier one. No random draw: the same file and budget always keep
       the same splats, whatever the seed.
@@ -208,6 +212,9 @@ def init_params_from_file(path, budget: int, device: str) -> tuple[dict, dict]:
     n_file = len(raw["means"])
     if n_file == 0:
         raise ValueError(f"{path}: the file holds no splats")
+    bad = ~np.isfinite(np.concatenate([v.reshape(n_file, -1) for v in raw.values()], axis=1)).all(1)
+    if bad.any():
+        raise ValueError(f"{path}: {int(bad.sum())} of {n_file} splats hold NaN or inf")
 
     if n_file > budget:
         keep = np.sort(np.argsort(-raw["logit_opac"], kind="stable")[:budget])
@@ -218,6 +225,7 @@ def init_params_from_file(path, budget: int, device: str) -> tuple[dict, dict]:
     sh = np.zeros((n, 16, 3))
     sh[:, :bases] = raw["sh"][:, :bases]
     raw["sh"] = sh
+    learnt = max((d for d in range(1, 4) if np.any(sh[:, d * d:(d + 1) ** 2])), default=0)
 
     pad = budget - n
     if pad > 0:
@@ -229,8 +237,11 @@ def init_params_from_file(path, budget: int, device: str) -> tuple[dict, dict]:
         return torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(device).requires_grad_(True)
 
     p = {k: leaf(raw[k]) for k in ("means", "log_scales", "quats", "logit_opac", "sh")}
-    info = {"source": "file", "path": str(Path(path).resolve()), "sha256": sha256_of(path),
+    # The path as given, like everything in `resolved`: an absolute one would
+    # put a home directory into a committed result. The hash is the identity.
+    info = {"source": "file", "path": str(path), "sha256": sha256_of(path),
             "format": fmt[1:], "splats": n_file, "sh_degree": degree,
+            "sh_degree_learnt": learnt,
             "kept": n, "dropped": n_file - n, "padded": max(pad, 0)}
     return p, info
 
@@ -396,17 +407,23 @@ def train(args) -> dict:
         # A new run that starts from the file: fresh optimiser, every schedule
         # from step 0. Only the parameters come from the file.
         p, init = init_params_from_file(args.init_ply, args.budget, device)
-        sh_floor = min(3, init["sh_degree"])
+        sh_floor = init["sh_degree_learnt"]
         fit = (f"kept the {init['kept']:,} most opaque" if init["dropped"]
                else f"{init['padded']:,} dead rows of capacity" if init["padded"]
                else "exactly the budget")
         print(f"init from {args.init_ply}: {init['splats']:,} splats, SH degree "
-              f"{init['sh_degree']}; {fit}")
+              f"{init['sh_degree']} ({init['sh_degree_learnt']} with anything in it); {fit}")
         if init["sh_degree"] > 3:
             print("  SH bands above 3 dropped: the rasteriser draws at most degree 3")
+        if args.filter_3d:
+            print("  --filter-3d: a file exported under --filter-3d has it baked in, "
+                  "and is now filtered twice")
         if args.grow:
             # The capacity ramp starts where the file is, not at a count chosen
             # for a random init; set on args so the report and ETA see it.
+            if args.start_active != init["kept"]:
+                print(f"  the capacity ramp starts at the file's {init['kept']:,} splats, "
+                      f"not --start-active {args.start_active:,}")
             args.start_active = init["kept"]
     else:
         p = init_params(scene, args.budget, device)
@@ -476,9 +493,11 @@ def train(args) -> dict:
     step_times: list[float] = []
     eval_s = 0.0
     sh_deg = sh_degree_at(0, args.sh_warmup, sh_floor)
+    eval0_s = 0.0           # in wall_s like every eval, but not in the ms/step shown
     if init["source"] == "file":
         # The file's own score, before any step changes it: what this run is
         # measured against, and the check that it started where the file is.
+        t_eval = time.perf_counter()
         psnr = evaluate(p, scene, device, sh_degree=sh_deg, active=active,
                         background=bg, antialias=args.antialias, filter_3d=filter_3d)
         if live is not None:
@@ -488,6 +507,7 @@ def train(args) -> dict:
               f"(the init file, before any step)", flush=True)
         log.append({"step": 0, "psnr": psnr, "wall_s": round(clock.elapsed(), 1),
                     "active": active})
+        eval0_s = time.perf_counter() - t_eval
     for step in range(1, args.steps + 1):
         t_step = time.perf_counter()
         paused_before = clock.paused_s
@@ -642,8 +662,8 @@ def train(args) -> dict:
 
         if step == 100 or step % 500 == 0 and step % args.eval_every != 0:
             dt = clock.elapsed()
-            print(f"step {step:>6}  loss {loss.item():.4f}  ({1000 * dt / step:.0f} ms/step)"
-                  f"{_eta_suffix(eta)}", flush=True)
+            print(f"step {step:>6}  loss {loss.item():.4f}  "
+                  f"({1000 * (dt - eval0_s) / step:.0f} ms/step){_eta_suffix(eta)}", flush=True)
         if args.export and args.export_every and step % args.export_every == 0:
             # written before the eval so the mtime reflects training time, not
             # training plus a 200-view evaluation
@@ -666,22 +686,29 @@ def train(args) -> dict:
                 live.heldout_ready()            # evaluate() just decoded that split
             dt = clock.elapsed()
             print(f"step {step:>6}  loss {loss.item():.4f}  heldout PSNR {psnr:.2f} dB  "
-                  f"{active/1000:.0f}k splats  {dt:.0f}s  ({1000 * dt / step:.0f} ms/step)"
+                  f"{active/1000:.0f}k splats  {dt:.0f}s  "
+                  f"({1000 * (dt - eval0_s) / step:.0f} ms/step)"
                   f"{_eta_suffix(_eta(step, args, step_times, eval_s))}", flush=True)
             log.append({"step": step, "psnr": psnr, "wall_s": round(dt, 1),
                         "active": active})
 
-    out = _run_report(args, log, clock.elapsed(), active,
+    wall_s = clock.elapsed()
+    export = None
+    if args.export:
+        # Before the report, so the report can name the file by its hash: that
+        # is what a later --init-ply run records, and how its init block is
+        # traced back to the run that made the file.
+        export_ply({k: (v[:active] if torch.is_tensor(v) else v) for k, v in p.items()},
+                   args.export, filter_3d=filter_3d, antialiased=args.antialias)
+        export = {"path": str(args.export), "sha256": sha256_of(args.export)}
+        print(f"exported {args.export}")
+    out = _run_report(args, log, wall_s, active,
                       preview_s=live.preview_s if live is not None else 0.0,
-                      paused_s=clock.paused_s, init=init)
+                      paused_s=clock.paused_s, init=init, export=export)
     for dest in (args.out, getattr(args, "report", None)):
         if dest:
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
             Path(dest).write_text(json.dumps(out, indent=2, default=str))
-    if args.export:
-        export_ply({k: (v[:active] if torch.is_tensor(v) else v) for k, v in p.items()},
-                   args.export, filter_3d=filter_3d, antialiased=args.antialias)
-        print(f"exported {args.export}")
     if live is not None:
         print("training finished; the viewer keeps serving the final model until Ctrl-C",
               flush=True)
@@ -804,7 +831,7 @@ def _git_checkout_root(source: Path) -> Path | None:
 
 
 def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0,
-                init: dict | None = None):
+                init: dict | None = None, export: dict | None = None):
     """Everything needed to reproduce this run, recorded by the process that ran it.
 
     Records ALL of vars(args), not a curated subset. Curation is how knobs go
@@ -819,9 +846,11 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
     actually ran, by construction rather than by convention.
 
     `init` says where the parameters started: the scene's own points, or a
-    file, by absolute path and sha256. A path alone would not do: an
-    --export-every checkpoint is overwritten by the next run that writes it,
+    file, by its path and sha256. A path alone would not do: an
+    --export-every snapshot is overwritten by the next run that writes it,
     and a number trained from a file nobody can identify is unattributable.
+    `export` names the run's own --export the same way, so an init block's
+    hash leads back to the run that wrote the file.
     """
     root = _git_checkout_root(Path(__file__))
 
@@ -840,6 +869,7 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
         "schema": 1,
         "resolved": resolved,
         "init": init if init is not None else {"source": "scene"},
+        "export": export,
         "env": {
             "version": running_version(),
             "git": _git("rev-parse", "--short", "HEAD"),
@@ -943,9 +973,11 @@ def main():
                          "energy instead of eroding sub-pixel gaussians. "
                          "Matters most when render and training resolution "
                          "differ, which --num-downscales makes the default.")
-    ap.add_argument("--num-downscales", type=int, default=2,
+    ap.add_argument("--num-downscales", type=int, default=None,
                     help="start training at 1/2^N resolution and double on "
-                         "--resolution-schedule. 0 disables (full res throughout).")
+                         "--resolution-schedule. 0 disables (full res throughout). "
+                         "Default 2, or 0 with --init-ply: coarse-to-fine is a "
+                         "curriculum for a random init, and blurs a trained model.")
     ap.add_argument("--resolution-schedule", type=int, default=None,
                     help="steps between resolution doublings. Default steps//3, "
                          "so full resolution is reached two thirds through. "
@@ -982,9 +1014,11 @@ def main():
     ap.add_argument("--init-ply", default=None, metavar="PATH",
                     help="start from the splats in this .ply or .spz instead of "
                          "the scene's points: a new run, with a fresh optimiser "
-                         "and every schedule from step 0. Above --budget the most "
-                         "opaque are kept; an unset --budget grows to the file's "
-                         "count rather than drop any.")
+                         "and the schedules from step 0, except that SH warmup "
+                         "starts at the bands the file has and --num-downscales "
+                         "defaults to 0. Above --budget the most opaque are kept; "
+                         "an unset --budget grows to the file's count rather than "
+                         "drop any.")
     ap.add_argument("--export-every", type=int, default=0,
                     help="also write a checkpoint ply every N steps, named "
                          "<export>.stepNNNNNN.ply. Used to build the wall-clock "
@@ -998,6 +1032,10 @@ def main():
         from metal_gauss.viewer import import_viser
         import_viser()                  # before a scene load, not after it
     budget_was_auto = args.budget is None
+    if args.num_downscales is None:
+        args.num_downscales = 0 if args.init_ply else 2
+        if args.init_ply:
+            print("num_downscales 0 (--init-ply: a trained model starts at full resolution)")
     try:
         resolved = resolve_training_schedule(
             steps=args.steps,

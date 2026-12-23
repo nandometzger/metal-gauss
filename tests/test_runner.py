@@ -65,6 +65,53 @@ def test_a_run_without_the_live_viewer_is_accepted():
     assert check({"steps": 7000}, _report()) == [], "reports from before --viewer"
 
 
+def _init_report(**resolved):
+    rep = _report(init_ply="model.ply", **resolved)
+    rep["init"] = {"source": "file", "path": "model.ply", "sha256": "ab" * 32}
+    return rep
+
+
+def test_a_run_started_from_a_file_is_refused_by_default():
+    """A benchmark number is a from-scratch number, and a sweep row keeps no init hash."""
+    bad = check({"steps": 7000}, _init_report())
+    assert bad and "init" in bad[0] and "ab" * 32 in bad[0]
+
+
+def test_a_run_started_from_a_file_is_accepted_only_when_asked():
+    assert check({"steps": 7000}, _init_report(), allow_init_file=True) == []
+
+
+def test_a_run_from_the_scene_is_accepted_with_or_without_an_init_block():
+    rep = _report()
+    assert check({"steps": 7000}, rep) == [], "reports from before --init-ply"
+    rep["init"] = {"source": "scene"}
+    assert check({"steps": 7000}, rep) == []
+
+
+def _fake_trainer(monkeypatch, report):
+    """subprocess.run that writes `report` where the trainer would, and nothing else."""
+    import bench.runner as R
+
+    class Done:
+        returncode, stdout, stderr = 0, "", ""
+
+    def fake(cmd, **kw):
+        Path(cmd[cmd.index("--report") + 1]).write_text(json.dumps(report))
+        return Done()
+
+    monkeypatch.setattr(R.subprocess, "run", fake)
+
+
+def test_the_opt_in_is_recorded_in_the_result(tmp_path, monkeypatch):
+    _fake_trainer(monkeypatch, _init_report())
+    with pytest.raises(RunDiverged, match="init"):
+        run({"steps": 7000}, report=tmp_path / "r.json")
+    rep = run({"steps": 7000}, report=tmp_path / "r.json", allow_init_file=True)
+    assert rep["harness_allowed"] == ["init_file"]
+    _fake_trainer(monkeypatch, _report())
+    assert "harness_allowed" not in run({"steps": 7000}, report=tmp_path / "r.json")
+
+
 def test_divergence_between_requested_and_actual_is_fatal():
     """Request 100k, have the trainer report 300k -> must be caught.
 

@@ -126,6 +126,23 @@ def test_a_higher_degree_file_keeps_the_three_bands_the_renderer_draws(tmp_path)
     assert info["sh_degree"] == 4
 
 
+@pytest.mark.parametrize("zero_from, expected", [(1, 0), (4, 1), (9, 2), (16, 3)])
+def test_the_warmup_floor_is_the_highest_band_with_anything_in_it(tmp_path, zero_from, expected):
+    """An export that never reached band 3 still stores 45 f_rest, all zero there.
+
+    Its nominal degree is 3; nothing has learnt band 3, so warmup must still
+    withhold it.
+    """
+    from metal_gauss.train import export_ply
+
+    p = _trained(20)
+    p["sh_rest"][:, zero_from - 1:] = 0.0
+    export_ply(p, str(tmp_path / "a.ply"))
+    _, info = _load(tmp_path / "a.ply", budget=20)
+    assert info["sh_degree"] == 3
+    assert info["sh_degree_learnt"] == expected
+
+
 @pytest.mark.parametrize("step, warmup, floor, expected", [
     (1, 1000, 0, 0), (999, 1000, 0, 0), (1000, 1000, 0, 1), (5000, 1000, 0, 3),
     (1, 1000, 3, 3), (1, 1000, 1, 1), (2500, 1000, 1, 2), (1, 0, 0, 3),
@@ -153,6 +170,10 @@ def test_a_file_above_the_budget_keeps_its_most_opaque_splats_in_file_order(tmp_
     q, info = _load(tmp_path / "big.ply", budget=40)
     again, _ = _load(tmp_path / "big.ply", budget=40)
 
+    kept = torch.isin(p["means"][:, 0], q["means"][:, 0].detach())
+    assert int(kept.sum()) == 40
+    assert p["logit_opac"][kept].min() >= p["logit_opac"][~kept].max(), \
+        "no dropped splat is more opaque than a kept one"
     keep = np.sort(np.argsort(-p["logit_opac"].numpy(), kind="stable")[:40])
     for k in KEYS:
         assert torch.equal(q[k].detach(), p[k][keep]), k
@@ -223,12 +244,30 @@ def test_an_spz_file_maps_onto_the_same_fields(tmp_path):
     assert info["format"] == "spz" and info["sh_degree"] == 3
     assert torch.equal(q["means"].detach(), sp.means)
     assert torch.equal(q["quats"].detach(), sp.quats)
+    # wxyz, the trainer's order, checked against what was written, up to sign
+    want = torch.nn.functional.normalize(p["quats"], dim=1)
+    got = q["quats"].detach()
+    assert torch.minimum((got - want).abs().max(1).values,
+                         (got + want).abs().max(1).values).max() < 0.01
     assert torch.allclose(torch.exp(q["log_scales"].detach()), sp.scales, rtol=1e-5)
     assert torch.allclose(torch.sigmoid(q["logit_opac"].detach()),
                           sp.opacities.clamp(1e-6, 1 - 1e-6), atol=1e-6)
     assert torch.equal(torch.cat([q["sh_dc"], q["sh_rest"]], 1).detach(), sp.sh)
     # and it is the scene that was written, up to the format's quantisation
     assert torch.allclose(q["means"].detach(), p["means"], atol=1e-3)
+
+
+@pytest.mark.parametrize("key, value", [("means", float("nan")), ("log_scales", float("inf")),
+                                        ("logit_opac", float("nan"))])
+def test_a_file_with_non_finite_values_is_refused(tmp_path, key, value):
+    """A NaN logit survives the opacity sort, and NaN trains into everything near it."""
+    from metal_gauss.train import export_ply, init_params_from_file
+
+    p = _trained(30)
+    p[key][[3, 7]] = value
+    export_ply(p, str(tmp_path / "bad.ply"))
+    with pytest.raises(ValueError, match="2 of 30 splats"):
+        init_params_from_file(tmp_path / "bad.ply", 30, "cpu")
 
 
 def test_an_unknown_suffix_is_refused(tmp_path):
@@ -250,6 +289,9 @@ def test_the_report_records_the_init_file():
     assert _run_report(args, [], 1.0, 100)["init"] == {"source": "scene"}
     init = {"source": "file", "path": "/x/a.ply", "sha256": "ab" * 32}
     assert _run_report(args, [], 1.0, 100, init=init)["init"] == init
+    assert _run_report(args, [], 1.0, 100)["export"] is None
+    export = {"path": "a.ply", "sha256": "cd" * 32}
+    assert _run_report(args, [], 1.0, 100, export=export)["export"] == export
 
 
 def _main(monkeypatch, *argv, train=None):
@@ -278,6 +320,19 @@ def test_an_auto_budget_never_drops_the_files_splats(tmp_path, monkeypatch):
     seen = _main(monkeypatch, "--blender", "unused", "--steps", "10",
                  "--init-ply", str(tmp_path / "small.ply"))
     assert seen["budget"] == 30_000, "room to grow stays"
+
+
+def test_an_init_run_trains_at_full_resolution_unless_told_otherwise(tmp_path, monkeypatch):
+    """Coarse-to-fine is a curriculum for a random init; it blurs a trained model.
+
+    On lego it took a 27.65 dB export down to 21.12 at step 1000.
+    """
+    _splats_file(tmp_path / "a.ply", 50, 0)
+    init = ("--init-ply", str(tmp_path / "a.ply"))
+    assert _main(monkeypatch, "--blender", "x", *init)["num_downscales"] == 0
+    assert _main(monkeypatch, "--blender", "x", *init, "--num-downscales", "2")["num_downscales"] == 2
+    assert _main(monkeypatch, "--blender", "x")["num_downscales"] == 2
+    assert _main(monkeypatch, "--blender", "x", "--num-downscales", "0")["num_downscales"] == 0
 
 
 @pytest.mark.parametrize("name, content", [("nope.ply", None), ("junk.ply", b"junk"),
@@ -324,10 +379,11 @@ def test_an_init_run_starts_at_the_exported_runs_psnr(tmp_path, monkeypatch):
     import metal_gauss.train as train_mod
 
     scene = _write_scene(tmp_path / "mini")
-    common = ["--blender", str(scene), "--max-resolution", "32", "--num-downscales", "0",
+    common = ["--blender", str(scene), "--max-resolution", "32",
               "--eval-every", "1000", "--relocate-every", "10", "--sh-warmup", "10"]
 
     monkeypatch.setattr(sys, "argv", ["metal-gauss-train", *common, "--steps", "30",
+                                      "--num-downscales", "0",
                                       "--budget", "3000", "--start-active", "1000",
                                       "--export", str(tmp_path / "a.ply"),
                                       "--report", str(tmp_path / "a.json")])
@@ -356,10 +412,14 @@ def test_an_init_run_starts_at_the_exported_runs_psnr(tmp_path, monkeypatch):
     assert first["psnr"] == a["final_psnr"], "the same splats must score the same"
     assert b["resolved"]["start_active"] == n, "growth ramps from the file's count"
     assert n < b["metrics"]["n_splats"] <= 4000, "and grows into the padding"
+    assert b["resolved"]["num_downscales"] == 0, "full resolution unless asked"
 
     init = b["init"]
     assert init["source"] == "file"
-    assert init["path"] == str((tmp_path / "a.ply").resolve())
+    assert init["path"] == str(tmp_path / "a.ply"), "as given; the hash is the identity"
     assert init["sha256"] == hashlib.sha256((tmp_path / "a.ply").read_bytes()).hexdigest()
+    assert a["export"] == {"path": str(tmp_path / "a.ply"), "sha256": init["sha256"]}, \
+        "the exporting run's report names the file the init run started from"
+    assert b["export"] is None
     assert (init["splats"], init["kept"], init["padded"]) == (n, n, 4000 - n)
     assert a["init"] == {"source": "scene"}
