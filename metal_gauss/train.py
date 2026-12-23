@@ -901,12 +901,18 @@ def train(args) -> dict:
             checkpoint(Path(args.checkpoint).with_suffix(f".step{step:06d}.pt"), step)
 
     wall_s = wall_before + clock.elapsed()
-    saved = None
+    saved, failed = None, None
     if args.checkpoint:
-        checkpoint(args.checkpoint, args.steps)
-        saved = {"path": str(args.checkpoint), "sha256": sha256_of(args.checkpoint)}
-        print(f"checkpoint {args.checkpoint}")
-    export, failed = None, None
+        # Like the export below: before the report so the report can hash it,
+        # and a failed write is recorded and raised once the report is out.
+        try:
+            checkpoint(args.checkpoint, args.steps)
+            saved = {"path": str(args.checkpoint), "sha256": sha256_of(args.checkpoint)}
+            print(f"checkpoint {args.checkpoint}")
+        except Exception as e:
+            saved = {"path": str(args.checkpoint), "error": f"{type(e).__name__}: {e}"}
+            failed = e
+    export = None
     if args.export:
         # Before the report, so the report can name the file by its hash: that
         # is what a later --init-ply run records, and how its init block is

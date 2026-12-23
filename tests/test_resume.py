@@ -389,3 +389,29 @@ def test_a_resumed_init_run_is_still_attributed_to_its_file(tmp_path, monkeypatc
     assert rr["resolved"]["start_active"] == r1["resolved"]["start_active"] == 1500
     assert rr["log"][0] == r1["log"][0] and rr["log"][0]["step"] == 0
     _same_schedule(s1, rs, streams=("torch",))
+
+
+@mps
+def test_a_failed_final_checkpoint_still_writes_the_report_and_the_export(tmp_path, monkeypatch):
+    """The checkpoint is written before the report so the report can hash it.
+    A failed write must not take the report, or the export after it, along."""
+    import metal_gauss.train as train_mod
+
+    def full_disk(*a, **kw):
+        raise OSError("No space left on device")
+
+    scene = _write_scene(tmp_path / "mini")
+    monkeypatch.setattr(train_mod, "write_checkpoint", full_disk)
+    monkeypatch.setattr(sys, "argv", ["metal-gauss-train", "--blender", str(scene),
+                                      "--max-resolution", "32", "--steps", "5",
+                                      "--budget", "2000", "--start-active", "1000",
+                                      "--checkpoint", str(tmp_path / "c.pt"),
+                                      "--export", str(tmp_path / "a.ply"),
+                                      "--report", str(tmp_path / "a.json")])
+    with pytest.raises(OSError, match="No space left"):
+        train_mod.main()
+    rep = json.loads((tmp_path / "a.json").read_text())
+    assert rep["checkpoint"] == {"path": str(tmp_path / "c.pt"),
+                                 "error": "OSError: No space left on device"}
+    assert rep["export"]["sha256"] == hashlib.sha256((tmp_path / "a.ply").read_bytes()).hexdigest()
+    assert rep["final_psnr"] is not None
