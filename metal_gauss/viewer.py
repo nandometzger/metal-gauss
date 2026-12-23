@@ -557,6 +557,9 @@ def turbo(t: torch.Tensor) -> torch.Tensor:
     return table[i] * (1.0 - f) + table[i + 1] * f
 
 
+DEPTH_MIN_SPAN = 0.05
+
+
 def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
                 percentiles: tuple[float, float] = (0.02, 0.98)) -> tuple[float, float] | None:
     """The depths a frame's colours run between: its own 2nd to 98th percentile.
@@ -564,6 +567,14 @@ def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
     Each pixel counts by its alpha, so a few floaters in front of the camera
     or a faint haze behind the scene do not stretch the range, and no coverage
     threshold has to be chosen. None for a frame with nothing in it.
+
+    Two cases where the percentiles mislead. A frame that is 96% one wall has
+    both percentiles on the wall, and would draw everything, including what
+    stands in front of it, in one colour: then the range is the nearest to the
+    farthest covered depth instead. And a wall's own splat jitter is not
+    structure: the range is never narrower than DEPTH_MIN_SPAN of the median
+    depth, widened about its middle, which also gives a frame of one depth the
+    middle colour.
     """
     covered = alpha > 0.0
     d, w = depth[covered], alpha[covered]
@@ -571,8 +582,15 @@ def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
         return None
     d, order = d.sort()
     c = w[order].cumsum(0)
-    q = torch.tensor(percentiles, dtype=c.dtype, device=c.device) * c[-1]
-    lo, hi = d[torch.searchsorted(c, q).clamp(max=d.numel() - 1)].tolist()
+    q = torch.tensor((percentiles[0], 0.5, percentiles[1]), dtype=c.dtype,
+                     device=c.device) * c[-1]
+    lo, median, hi = d[torch.searchsorted(c, q).clamp(max=d.numel() - 1)].tolist()
+    floor = max(DEPTH_MIN_SPAN * abs(median), 1e-6)
+    if hi - lo < floor:
+        lo, hi = float(d[0]), float(d[-1])
+    if hi - lo < floor:
+        mid = 0.5 * (lo + hi)
+        lo, hi = mid - 0.5 * floor, mid + 0.5 * floor
     return lo, hi
 
 
@@ -584,7 +602,7 @@ def depth_image(total: torch.Tensor, alpha: torch.Tensor, background) -> torch.T
     pull every soft edge towards the camera, a half-covered pixel reading half
     its depth. Its colour is then blended over the background by alpha, as
     the colour render blends its splats, so an empty pixel is background and
-    nothing has to be thresholded. A frame of one depth is the middle colour.
+    nothing has to be thresholded. The range is `depth_range`'s.
     """
     depth = total / alpha.clamp_min(1e-12)
     bg = torch.as_tensor(background, dtype=torch.float32, device=total.device)
@@ -592,10 +610,7 @@ def depth_image(total: torch.Tensor, alpha: torch.Tensor, background) -> torch.T
     if span is None:
         return bg.expand(*total.shape, 3).clone()
     lo, hi = span
-    if hi - lo <= 1e-5 * abs(hi):
-        t = torch.full_like(depth, 0.5)
-    else:
-        t = (depth - lo) / (hi - lo)
+    t = (depth - lo) / (hi - lo)
     a = alpha.clamp(0.0, 1.0)[..., None]
     return turbo(t) * a + bg * (1.0 - a)
 
@@ -631,7 +646,8 @@ def render_planes(batch: SplatBatch, viewmat: torch.Tensor, K: torch.Tensor, W: 
     if look.mode == "depth":
         return depth_planes(batch, viewmat, K, W, H, far)
     if look.mode == "alpha":
-        _, alpha, _ = _draw(batch, viewmat, K, W, H, background, far, look.sh_degree)
+        # Coverage does not depend on the colour, so the SH bands are skipped.
+        _, alpha, _ = _draw(batch, viewmat, K, W, H, background, far, 0)
         return alpha.detach()[..., None]
     raise ValueError(f"unknown render mode {look.mode!r}; expected one of {RENDER_MODES}")
 
@@ -1031,28 +1047,35 @@ class LiveView:
 
         Added through that browser's own GUI, inside the shared Render folder:
         viser copies a server-wide control's value to every browser, so one
-        tab picking depth would have shown depth selected in all of them.
+        tab picking depth would have shown depth selected in all of them. A
+        degree-0 file has no bands to leave out, so it gets no slider.
         """
         gui = client.handle.gui
         top = self.sh_degree
         first = self.max_resolution.order
+        sh = None
         with self.render_folder:
             mode = gui.add_dropdown(
                 "Mode", RENDER_MODES, initial_value=RENDER_MODES[0], order=first - 0.5,
                 hint="depth: near blue to far red, over this frame's own range; "
                      "alpha: white is opaque")
-            sh = gui.add_slider(
-                "SH degree", min=0, max=top, step=1, initial_value=top, disabled=top == 0,
-                order=first - 0.25,
-                hint="0 is the view-independent base colour; the file's own degree "
-                     "is the default")
+            if top > 0:
+                sh = gui.add_slider(
+                    "SH degree", min=0, max=top, step=1, initial_value=top,
+                    order=first - 0.25,
+                    hint="0 is the view-independent base colour; the file's own degree "
+                         "is the default")
 
         def changed(_) -> None:
-            sh.disabled = top == 0 or mode.value != "colour"
-            self.set_look(client, Look(str(mode.value), int(sh.value)))
+            degree = None
+            if sh is not None:
+                sh.disabled = mode.value != "colour"
+                degree = int(sh.value)
+            self.set_look(client, Look(str(mode.value), degree))
 
         mode.on_update(changed)
-        sh.on_update(changed)
+        if sh is not None:
+            sh.on_update(changed)
 
     def set_look(self, client: _Client, look: Look) -> None:
         """A browser picked another mode or SH degree: redraw that browser.
@@ -1526,6 +1549,7 @@ class TrainingView(LiveView):
         view = snap.view
         H0, W0 = (int(s) for s in view.image.shape[:2])
         W, H = view_frame_size(W0, H0, int(self.max_resolution.value), job.scale)
+        fill = self._fill
         if self.show_photo.value:
             photo = view.image.permute(2, 0, 1)[None].float()
             image = torch.nn.functional.interpolate(photo, size=(H, W), mode="area")[0] \
@@ -1535,6 +1559,8 @@ class TrainingView(LiveView):
                                    W, H, self.background, self.far, look)
             rgb = planes_to_image(planes, look.mode, self.background)
             image = (rgb * 255.0).round().to(torch.uint8).cpu().numpy()
+            if look.mode == "alpha":
+                fill = (0, 0, 0)            # nothing there: no coverage
             if not job.preview and snap.psnr is None:
                 snap.psnr = self._view_psnr(view, batch)
                 if snap.split == "train":
@@ -1543,7 +1569,7 @@ class TrainingView(LiveView):
                     label = "held-out"
                 self._stats["view"] = f"view {view.name} ({label}): {snap.psnr:.2f} dB"
                 self._show_stats()
-        image = letterbox(image, pose.aspect, self._fill)
+        image = letterbox(image, pose.aspect, fill)
         return image.shape[1], image.shape[0], image
 
     def _view_psnr(self, view, batch: SplatBatch) -> float:

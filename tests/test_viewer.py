@@ -916,6 +916,35 @@ def test_uncovered_pixels_show_the_background_and_soft_ones_blend_into_it():
     assert torch.allclose(out[0, 1], 0.25 * out[0, 2] + 0.75, atol=1e-6)
 
 
+def test_a_dominant_flat_layer_does_not_hide_what_is_in_front_of_it():
+    """98% of a frame on one wall puts both its 2nd and 98th percentile on the
+    wall. The range then falls back to the nearest and farthest covered depth,
+    so a small object in front (1%) and one behind (1%) keep their colours."""
+    depth = torch.full((100, 100), 3.0)
+    depth[0, :] = 1.0
+    depth[1, :] = 5.0
+    alpha = torch.ones_like(depth)
+    assert depth_range(depth, alpha) == (1.0, 5.0)
+    out = depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))
+    assert torch.allclose(out[0, 0], turbo(torch.tensor(0.0)), atol=1e-6)
+    assert torch.allclose(out[1, 0], turbo(torch.tensor(1.0)), atol=1e-6)
+    assert torch.allclose(out[50, 50], turbo(torch.tensor(0.5)), atol=1e-6)
+
+
+def test_a_flat_wall_does_not_stretch_its_jitter_over_the_map():
+    """A wall's own splat jitter is not structure. The range is at least 5% of
+    the median depth wide, so 0.1% of jitter stays near the middle colour
+    instead of running from one end of the map to the other."""
+    g = torch.Generator().manual_seed(0)
+    depth = 3.0 + 0.003 * (torch.rand(64, 64, generator=g) * 2.0 - 1.0)
+    alpha = torch.ones_like(depth)
+    lo, hi = depth_range(depth, alpha)
+    assert hi - lo == pytest.approx(0.05 * 3.0, rel=1e-3)
+    assert lo < float(depth.min()) and hi > float(depth.max())
+    out = depth_image(depth, alpha, (1.0, 1.0, 1.0))
+    assert float((out - turbo(torch.tensor(0.5))).abs().max()) < 0.08
+
+
 def test_the_sh_slider_clamps_to_the_files_degree():
     """The slider runs 0..the file's degree; the trainer's model is degree 3
     while it is still warming up its bands, so the render clamps as well."""
@@ -968,14 +997,8 @@ def test_a_mode_change_redraws_only_that_client(monkeypatch):
     assert b.scheduler.next_job(t + 1.0, 0) is None
 
 
-def test_a_defocused_depth_frame_averages_depth_before_colouring_it(monkeypatch):
-    """Lens samples are averaged as depth and coverage, then coloured once.
-
-    Averaging coloured frames would mix two percentile ranges: here one sample
-    has the left half near and the other has it far, so their mean depth is
-    flat and the frame one colour, where averaged colours would be a blend of
-    both ends of the map.
-    """
+def _lens_live(monkeypatch):
+    """A LiveView whose real _frame refines a 32x32 lens frame."""
     from types import SimpleNamespace as NS
 
     from metal_gauss import viewer as V
@@ -984,6 +1007,18 @@ def test_a_defocused_depth_frame_averages_depth_before_colouring_it(monkeypatch)
     monkeypatch.undo()                       # the real _frame
     live.max_resolution, live.auto_focus = NS(value=32), NS(value=True)
     live.aperture, live.focus = NS(value=0.05), NS(value=1.0)
+    return live, client, V
+
+
+def test_a_defocused_depth_frame_averages_depth_before_colouring_it(monkeypatch):
+    """Lens samples are averaged as depth and coverage, then coloured once.
+
+    Averaging coloured frames would mix two percentile ranges: here one sample
+    has the left half near and the other has it far, so their mean depth is
+    flat and the frame one colour, where averaged colours would be a blend of
+    both ends of the map.
+    """
+    live, client, V = _lens_live(monkeypatch)
 
     def planes(depth_left, depth_right):
         d = torch.cat([torch.full((32, 16), depth_left), torch.full((32, 16), depth_right)], 1)
@@ -998,8 +1033,27 @@ def test_a_defocused_depth_frame_averages_depth_before_colouring_it(monkeypatch)
     assert (torch.from_numpy(image) == flat).all()
 
 
-def test_a_snapped_camera_shows_the_clients_mode_too(monkeypatch):
-    """The trainer's snapped view draws its own camera; the mode still applies."""
+def test_a_defocused_alpha_frame_is_the_mean_coverage(monkeypatch):
+    live, client, V = _lens_live(monkeypatch)
+    samples = iter([torch.zeros(32, 32, 1), torch.ones(32, 32, 1)])
+    monkeypatch.setattr(V, "render_planes", lambda *a, **kw: next(samples))
+    _, _, image = live._frame(client, V.Job(1.0, (0, 2), False, 0), client.pose, 2,
+                              None, Look("alpha"))
+    assert (image == 128).all()
+
+
+def test_alpha_is_grey_whatever_the_background():
+    """A measurement, not a picture: the background does not enter it."""
+    from metal_gauss.viewer import planes_to_image
+
+    planes = torch.tensor([[[0.0], [0.25], [1.0]]])
+    for bg in ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0), (0.2, 0.4, 0.6)):
+        assert torch.equal(planes_to_image(planes, "alpha", bg), planes.expand(1, 3, 3))
+
+
+def _snapped(monkeypatch):
+    """A TrainingView whose one client is snapped to a 64x48 camera, drawn into
+    a square window; render_planes records the look and returns `fill` planes."""
     from types import SimpleNamespace as NS
 
     from metal_gauss import viewer as V
@@ -1015,16 +1069,149 @@ def test_a_snapped_camera_shows_the_clients_mode_too(monkeypatch):
 
     def planes(batch, vm, K, W, H, background, far, look):
         looks.append(look)
+        if look.mode == "alpha":
+            return torch.ones(H, W, 1)
         return torch.stack([torch.full((H, W), 2.0), torch.ones(H, W)], dim=-1)
 
     monkeypatch.setattr(V, "render_planes", planes)
-    W, H, image = live._frame(client, V.Job(1.0, None, True, 0), client.pose, 0, None,
-                              Look("depth"))
+
+    def frame(look):
+        return live._frame(client, V.Job(1.0, None, True, 0), client.pose, 0, None, look)
+    return frame, looks
+
+
+def test_a_snapped_camera_shows_the_clients_mode_too(monkeypatch):
+    """The trainer's snapped view draws its own camera; the mode still applies."""
+    frame, looks = _snapped(monkeypatch)
+    W, H, image = frame(Look("depth"))
     assert looks == [Look("depth")]
     assert (W, H) == (64, 64), "the 64x48 view letterboxed into a square window"
     flat = (turbo(torch.tensor(0.5)) * 255.0).round().to(torch.uint8)
     assert (torch.from_numpy(image[32]) == flat).all()
     assert (image[0] == 255).all()
+
+
+def test_alpha_mode_letterboxes_with_black(monkeypatch):
+    """Bars in the white background would read as full coverage around the view."""
+    frame, _ = _snapped(monkeypatch)
+    _, _, image = frame(Look("alpha"))
+    assert (image[32] == 255).all(), "the view, fully covered"
+    assert (image[0] == 0).all() and (image[-1] == 0).all(), "the bars, nothing"
+
+
+class _FakeFolder:
+    open = False
+
+    def __enter__(self):
+        self.open = True
+
+    def __exit__(self, *exc):
+        self.open = False
+
+
+class _FakeControl:
+    def __init__(self, folder, **kw):
+        self.kw = kw
+        self.value = kw.get("initial_value")
+        self.disabled = kw.get("disabled", False)
+        self.in_folder = folder.open
+        self._callbacks = []
+
+    def on_update(self, cb):
+        self._callbacks.append(cb)
+        return cb
+
+    def set(self, value):
+        """What a browser does: a new value, then the update callbacks."""
+        self.value = value
+        for cb in self._callbacks:
+            cb(None)
+
+
+class _FakeGui:
+    """Records the controls created through it, as viser's GUI api would add them."""
+
+    def __init__(self, folder):
+        self.folder, self.controls = folder, {}
+
+    def add_dropdown(self, label, options, **kw):
+        self.controls[label] = _FakeControl(self.folder, options=tuple(options), **kw)
+        return self.controls[label]
+
+    def add_slider(self, label, **kw):
+        self.controls[label] = _FakeControl(self.folder, **kw)
+        return self.controls[label]
+
+
+def _look_controls(monkeypatch, degree):
+    from types import SimpleNamespace as NS
+
+    live, a, b, _ = _two_clients(monkeypatch)
+    folder = _FakeFolder()
+    live.render_folder, live.max_resolution, live.sh_degree = folder, NS(order=10.0), degree
+    live.server = NS(gui=_FakeGui(folder))
+    for client in (a, b):
+        client.handle.gui = _FakeGui(folder)
+        live._add_look_controls(client)
+    return live, a, b
+
+
+def test_each_browser_gets_its_own_mode_and_sh_controls(monkeypatch):
+    """Through the browser's own GUI, inside the Render folder, above Max
+    resolution: viser copies a server-wide control's value to every tab."""
+    live, a, b = _look_controls(monkeypatch, 1)
+    assert live.server.gui.controls == {}
+    mode, sh = a.handle.gui.controls["Mode"], a.handle.gui.controls["SH degree"]
+    assert mode.in_folder and sh.in_folder
+    assert mode.kw["order"] < sh.kw["order"] < live.max_resolution.order
+    assert mode.kw["options"] == ("colour", "depth", "alpha") and mode.value == "colour"
+    assert (sh.kw["min"], sh.kw["max"], sh.kw["step"], sh.value) == (0, 1, 1, 1)
+    assert not sh.disabled
+
+    sh.set(0)
+    assert (a.look, b.look) == (Look("colour", 0), Look())
+    mode.set("depth")
+    assert (a.look, b.look) == (Look("depth", 0), Look())
+    assert sh.disabled, "SH changes nothing in depth or alpha"
+    mode.set("colour")
+    assert not sh.disabled
+    assert not b.handle.gui.controls["SH degree"].disabled
+
+
+def test_a_degree_0_file_gets_no_sh_slider(monkeypatch):
+    """Nothing to choose between, so nothing to show."""
+    _, a, _ = _look_controls(monkeypatch, 0)
+    assert set(a.handle.gui.controls) == {"Mode"}
+    a.handle.gui.controls["Mode"].set("alpha")
+    assert a.look == Look("alpha")
+
+
+def test_the_slider_stops_at_the_degree_of_the_file_opened(monkeypatch):
+    """main() hands the file's degree to the viewer; nothing assumes 3."""
+    from metal_gauss import viewer as V
+    from metal_gauss.io import Splats
+
+    made = {}
+
+    class Recorder:
+        def __init__(self, viser, source, **kw):
+            made.update(kw)
+
+        def serve_forever(self):
+            pass
+
+    g = torch.Generator().manual_seed(0)
+    n = 64
+    sp = Splats(torch.randn(n, 3, generator=g),
+                torch.nn.functional.normalize(torch.randn(n, 4, generator=g), dim=1),
+                torch.rand(n, 3, generator=g) * 0.1, torch.rand(n, generator=g),
+                torch.zeros(n, 4, 3), 1)
+    monkeypatch.setattr(V, "import_viser", lambda: None)
+    monkeypatch.setattr(V.torch.backends.mps, "is_available", lambda: True)
+    monkeypatch.setattr(V, "load_splats", lambda path, device: sp)
+    monkeypatch.setattr(V, "LiveView", Recorder)
+    assert V.main(["scene.ply"]) == 0
+    assert made["sh_degree"] == 1
 
 
 # ---------------------------------------------------------------- pixels
@@ -1112,6 +1299,9 @@ def test_colour_mode_is_the_plain_render_and_alpha_mode_its_alpha():
                        render_view(batch, vm, K, W, H, bg, 100.0))
     rgb0, alpha, _ = render(sp.means, sp.quats, sp.scales, sp.opacities, sp.sh, K, vm, W, H,
                             sh_degree=0, backend="metal", background=bg)
+    _, alpha3, _ = render(sp.means, sp.quats, sp.scales, sp.opacities, sp.sh, K, vm, W, H,
+                          sh_degree=3, backend="metal", background=bg)
+    assert torch.equal(alpha, alpha3), "coverage does not depend on the SH degree"
     dc = render_planes(batch, vm, K, W, H, bg, 100.0, Look("colour", 0))
     assert torch.equal(dc, rgb0.clamp(0.0, 1.0))
     assert not torch.equal(dc, render_view(batch, vm, K, W, H, bg, 100.0))
