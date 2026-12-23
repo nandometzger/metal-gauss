@@ -3,9 +3,10 @@
 It was a module dict keyed by `id(view)` that kept the downscaled view but not
 the source. Once a scene was freed, a new scene's view could be allocated at
 the old address and be handed the old view's image, K and pose. Two miniature
-Blender scenes loaded in turn got 17 of 80 lookups wrong this way, which hits
-any process that loads more than one scene: the test suite, a notebook, an
-in-process sweep.
+Blender scenes loaded in turn, 20 times in one process, got 17 to 26 of 80
+lookups wrong this way. It can hit any process that loads more than one scene
+with downscaling on: a test suite that trains twice, a notebook, an in-process
+sweep.
 """
 from __future__ import annotations
 
