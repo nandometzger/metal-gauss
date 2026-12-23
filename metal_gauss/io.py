@@ -121,3 +121,33 @@ def load_ply(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Spla
 
     t = lambda a: torch.as_tensor(a, dtype=dtype, device=device)
     return Splats(t(means), t(quats), t(scales), t(opac), t(sh), degree)
+
+
+SPLAT_SUFFIXES = (".ply", ".spz")
+
+
+def _format(path: str | Path) -> str:
+    suffix = Path(path).suffix.lower()
+    if suffix not in SPLAT_SUFFIXES:
+        raise ValueError(f"{path}: unknown splat format {suffix or '(no suffix)'!r}; "
+                         f"expected one of {', '.join(SPLAT_SUFFIXES)}")
+    return suffix
+
+
+def load_splats(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Splats:
+    """Load a .ply or an .spz, chosen by the file's suffix."""
+    if _format(path) == ".spz":
+        from metal_gauss.spz import load_spz
+
+        return load_spz(path, device=device, dtype=dtype)
+    return load_ply(path, device=device, dtype=dtype)
+
+
+def save_splats(splats: Splats, path: str | Path) -> None:
+    """Save as .ply or .spz, chosen by the suffix. An .spz is lossy and about 10x smaller."""
+    if _format(path) == ".spz":
+        from metal_gauss.spz import save_spz
+
+        save_spz(splats, path)
+    else:
+        save_ply(splats, path)

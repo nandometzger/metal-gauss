@@ -466,9 +466,13 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+spz = [
+    { name = "zstandard", marker = "python_full_version < '3.14'" },
+]
 test = [
     { name = "pycolmap" },
     { name = "pytest" },
+    { name = "zstandard", marker = "python_full_version < '3.14'" },
 ]
 viewer = [
     { name = "viser" },
@@ -485,8 +489,10 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.11" },
     { name = "torch", specifier = ">=2.5" },
     { name = "viser", marker = "extra == 'viewer'", specifier = ">=1.1,<2" },
+    { name = "zstandard", marker = "python_full_version < '3.14' and extra == 'spz'", specifier = ">=0.22" },
+    { name = "zstandard", marker = "python_full_version < '3.14' and extra == 'test'", specifier = ">=0.22" },
 ]
-provides-extras = ["bench", "train", "test", "viewer"]
+provides-extras = ["bench", "train", "test", "viewer", "spz"]
 
 [[package]]
 name = "mpmath"

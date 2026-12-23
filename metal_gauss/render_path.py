@@ -40,7 +40,7 @@ from pathlib import Path
 import torch
 
 from metal_gauss.api import render as _render
-from metal_gauss.io import Splats, load_ply
+from metal_gauss.io import Splats, load_splats
 
 # OpenGL camera-to-world (+Y up, -Z forward) to OpenCV (+Y down, +Z forward).
 # Same flip `bench/compare/score_ply.py` applies to Blender cameras.
@@ -567,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="metal-gauss-render",
         description="Render a .ply along a generated camera path, on Metal.")
-    ap.add_argument("ply")
+    ap.add_argument("ply", help="a .ply or an .spz")
     ap.add_argument("--out", required=True, help="output .mp4")
     ap.add_argument("--frames", type=int, default=60)
     ap.add_argument("--fps", type=int, default=30)
@@ -619,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.backend == "metal" and not torch.backends.mps.is_available():
         raise SystemExit("metal backend needs MPS; pass --backend torch_ref.")
 
-    sp = load_ply(a.ply, device=dev)
+    sp = load_splats(a.ply, device=dev)
     means_cpu = sp.means.detach().cpu()
     print(f"{len(sp)} splats, SH degree {sp.sh_degree}", file=sys.stderr)
 

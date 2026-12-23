@@ -555,7 +555,7 @@ def train(args) -> dict:
             Path(dest).write_text(json.dumps(out, indent=2, default=str))
     if args.export:
         export_ply({k: (v[:active] if torch.is_tensor(v) else v) for k, v in p.items()},
-                   args.export, filter_3d=filter_3d)
+                   args.export, filter_3d=filter_3d, antialiased=args.antialias)
         print(f"exported {args.export}")
     if live is not None:
         print("training finished; the viewer keeps serving the final model until Ctrl-C",
@@ -595,8 +595,8 @@ def evaluate(p, scene: Scene, device: str, max_views: int | None = None,
 
 
 @torch.no_grad()
-def export_ply(p, path: str, filter_3d=None) -> None:
-    """Write an INRIA-convention ply.
+def export_ply(p, path: str, filter_3d=None, antialiased: bool = False) -> None:
+    """Write an INRIA-convention ply, or an .spz if `path` ends in .spz.
 
     With `filter_3d`, Mip-Splatting's 3D low-pass is BAKED IN: the widened
     scales and dimmed opacity are written in the file's pre-activation space,
@@ -604,6 +604,9 @@ def export_ply(p, path: str, filter_3d=None) -> None:
     as this trainer does. That is the property the 2D Mip filter lacks -- it is
     screen-space and cannot be folded into a ply at all, which is why
     --antialias cannot be a default while this can.
+
+    An .spz gets the same values, quantised, and `antialiased` sets its flag
+    so viewers apply the 2D filter the scene was trained with.
     """
     import plyfile
 
@@ -629,6 +632,15 @@ def export_ply(p, path: str, filter_3d=None) -> None:
         # back to logit space; clamp keeps a fully suppressed gaussian finite
         op = op.clamp(1e-6, 1.0 - 1e-6)
         logit = torch.log(op / (1.0 - op))
+    if Path(path).suffix.lower() == ".spz":
+        from metal_gauss.io import Splats
+        from metal_gauss.spz import save_spz
+
+        q = p["quats"].detach().cpu()
+        save_spz(Splats(torch.as_tensor(m), q / q.norm(dim=1, keepdim=True).clamp_min(1e-12),
+                        torch.exp(log_scales.cpu()), torch.sigmoid(logit.cpu()),
+                        torch.as_tensor(sh), 3), path, antialiased=antialiased)
+        return
     data["opacity"] = logit.cpu().numpy()
     ls = log_scales.cpu().numpy()
     for i in range(3):
@@ -838,7 +850,9 @@ def main():
     ap.add_argument("--report", default=None,
                     help="write the resolved config, env and metrics as JSON. "
                          "Benchmarks must read this instead of parsing stdout.")
-    ap.add_argument("--export", default=None)
+    ap.add_argument("--export", default=None,
+                    help="write the trained scene here: a .ply, or an .spz (lossy, "
+                         "about a tenth of the size, opens in web viewers)")
     ap.add_argument("--export-every", type=int, default=0,
                     help="also write a checkpoint ply every N steps, named "
                          "<export>.stepNNNNNN.ply. Used to build the wall-clock "
