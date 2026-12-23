@@ -330,6 +330,41 @@ def test_noise_anneals_with_lr():
     assert hot["means"].norm() > 50 * cold["means"].norm()
 
 
+@mps
+def test_grad_gate_densification_runs(tmp_path, monkeypatch):
+    """`--densify-weight grad_gate` once named its gate tensor `live`, the
+    viewer's handle, and crashed at the first densification step, viewer or not."""
+    import json
+    import sys
+
+    import metal_gauss.train as train_mod
+    from test_blender_loading import _write_scene
+
+    gates = []
+    real_relocate = train_mod.relocate
+
+    def spy(p, *a, weights=None, **kw):
+        gates.append((weights, kw["active"]))
+        return real_relocate(p, *a, weights=weights, **kw)
+
+    monkeypatch.setattr(train_mod, "relocate", spy)
+    scene = _write_scene(tmp_path / "mini")
+    monkeypatch.setattr(sys, "argv", [
+        "metal-gauss-train", "--blender", str(scene), "--max-resolution", "16",
+        "--steps", "30", "--relocate-every", "10", "--eval-every", "1000",
+        "--num-downscales", "0", "--budget", "2000", "--start-active", "1000",
+        "--densify-weight", "grad_gate", "--report", str(tmp_path / "r.json")])
+    train_mod.main()
+
+    assert json.loads((tmp_path / "r.json").read_text())["final_psnr"] > 0
+    assert len(gates) == 2, "relocation ran at steps 10 and 20"
+    gated = [(w, a) for w, a in gates if w is not None]
+    assert gated, "no step had a gradient to gate on"
+    # over the active rows only: the rows past `active` are always zero
+    assert all(0 < int((w[:a] > 0).sum()) < a for w, a in gated), \
+        "the gate should keep some active gaussians and drop others"
+
+
 # ---------------------------------------------------------------- CLI + report
 
 @pytest.mark.parametrize("flags, expected", [
