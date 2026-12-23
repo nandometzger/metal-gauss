@@ -134,6 +134,22 @@ def test_the_sweeps_build_their_rows_through_it():
     assert M.provenance is provenance and N.provenance is provenance
 
 
+def test_a_resumed_run_is_refused_outright():
+    """Its wall_s spans two processes and harness_wall_s sees one, and nothing can
+    attest that the GPU was exclusive across both. No opt-in."""
+    rep = _report()
+    rep["resume"] = {"path": "run.step001500.pt", "sha256": "cd" * 32, "step": 1500}
+    bad = check({"steps": 7000}, rep)
+    assert bad and "resume" in bad[0]
+    assert check({"steps": 7000}, rep, allow_init_file=True), "the init opt-in is not one"
+
+
+def test_a_run_that_was_not_resumed_is_accepted():
+    rep = _report()
+    rep["resume"] = None
+    assert check({"steps": 7000}, rep) == []
+
+
 def test_divergence_between_requested_and_actual_is_fatal():
     """Request 100k, have the trainer report 300k -> must be caught.
 

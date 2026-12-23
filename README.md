@@ -148,7 +148,8 @@ A `.ply` holds the parameters and nothing else, so a run started from one is a n
 checkpoint holds everything a run needs to carry on: the parameters, Adam's moments and step
 counts, the active count, the densification accumulators, the 3D filter, the view order and every
 random stream. `--checkpoint` writes one when the run ends. `--checkpoint-every N` also writes one
-every N steps, as `<checkpoint>.stepNNNNNN.pt`. `--resume` continues from the step after it, so the
+every N steps, named like the checkpoint with `.stepNNNNNN.pt` in place of its suffix
+(`lego.pt` gives `lego.step005000.pt`). `--resume` continues from the step after it, so the
 learning rate keeps decaying from where it was, and the other schedules carry on too.
 
 - **Same command:** give `--resume` the command the run started with. The output flags may change:
@@ -164,8 +165,11 @@ learning rate keeps decaying from where it was, and the other schedules carry on
   spread.
 - **Size:** about three times the `.ply`, since Adam keeps two moments per parameter. 72 MB at
   100k splats.
-- **Report:** the `resume` block holds the checkpoint's path, sha256 and step, and the build that
-  wrote it. `wall_s` counts both parts, and a resumed run keeps the original run's `init` block.
+- **Report:** the `resume` block holds the checkpoint's path, sha256 and step, and the commit,
+  torch and machine of the part before it. `wall_s` counts both parts, and a resumed run keeps
+  the original run's `init` block. The `checkpoint` block names the final checkpoint by its hash.
+- `bench/runner.py` refuses a resumed run's report outright: its wall-clock spans two processes,
+  and no harness timed the first.
 
 ## 🎥 Render
 

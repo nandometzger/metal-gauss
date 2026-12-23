@@ -143,6 +143,12 @@ def check(spec: dict, report: dict, *, allow_init_file: bool = False) -> list[st
     if resolved.get("viewer"):
         bad.append("viewer: the live preview shares the GPU with training, so this "
                    "run's timings are not comparable")
+    if report.get("resume") is not None:
+        # No opt-in: wall_s spans two processes, harness_wall_s sees the last,
+        # and GPU exclusivity cannot be attested across both.
+        bad.append(f"resume: this run continued {report['resume'].get('path')} from step "
+                   f"{report['resume'].get('step')}, so its wall-clock spans two "
+                   f"processes and no harness timed the first")
     init = report.get("init") or {"source": "scene"}
     if init.get("source") != "scene" and not allow_init_file:
         bad.append(f"init: this run started from {init.get('path')} (sha256 "

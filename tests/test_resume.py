@@ -14,6 +14,7 @@ import hashlib
 import json
 import random
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -99,15 +100,21 @@ def test_the_random_streams_carry_on_exactly_where_they_stopped():
 
 
 def test_a_checkpoint_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
-    """An interrupted write must not leave a truncated file where a good one was."""
+    """An interrupted write must not leave a truncated file where a good one was.
+
+    The fake torch.save writes a few bytes to whatever it was given and then
+    dies, as a killed process does. Written straight onto the path, that
+    leaves a file that is not a checkpoint.
+    """
     from metal_gauss.train import read_checkpoint, write_checkpoint
 
     path = tmp_path / "c.pt"
     write_checkpoint(path, {"format": "metal-gauss-checkpoint", "version": 1, "step": 1})
 
-    def boom(*a, **kw):
+    def killed_mid_write(obj, f, *a, **kw):
+        Path(f).write_bytes(b"trunc")
         raise KeyboardInterrupt
-    monkeypatch.setattr(torch, "save", boom)
+    monkeypatch.setattr(torch, "save", killed_mid_write)
     with pytest.raises(KeyboardInterrupt):
         write_checkpoint(path, {"format": "metal-gauss-checkpoint", "version": 1, "step": 2})
     monkeypatch.undo()
@@ -127,13 +134,14 @@ def _main(monkeypatch, *argv):
     return seen
 
 
-def _checkpoint_from(monkeypatch, path, *argv, step=10):
+def _checkpoint_from(monkeypatch, path, *argv, step=10, init=None):
     """What main() reads of a checkpoint written by this command line."""
     from metal_gauss.train import resume_config, write_checkpoint
 
     config = resume_config(argparse.Namespace(**_main(monkeypatch, *argv)))
     write_checkpoint(path, {"format": "metal-gauss-checkpoint", "version": 1,
-                            "step": step, "config": config})
+                            "step": step, "config": config,
+                            "init": init or {"source": "scene"}})
     return path
 
 
@@ -181,6 +189,35 @@ def test_a_command_that_trains_differently_is_refused_and_says_how(
         _main(monkeypatch, *argv, "--resume", str(ck))
     err = capsys.readouterr().err
     assert f"{key}:" in err and "checkpoint" in err
+
+
+def test_resuming_an_init_run_does_not_need_its_file(tmp_path, monkeypatch):
+    """main() takes the file's count from the checkpoint, as the first part saw it.
+
+    Read from the file instead, a deleted file stopped the resume, and an
+    --export-every snapshot overwritten under the same name moved the auto
+    budget and refused it over a setting nobody changed.
+    """
+    from test_init_ply import _splats_file
+
+    model = tmp_path / "a.ply"
+    _splats_file(model, 30_001, 0)          # above the 30k auto budget of 100 steps
+    init = ("--init-ply", str(model))
+    ck = _checkpoint_from(monkeypatch, tmp_path / "c.pt", *RUN, *init,
+                          init={"source": "file", "path": str(model), "splats": 30_001})
+    model.unlink()
+    assert _main(monkeypatch, *RUN, *init, "--resume", str(ck))["budget"] == 30_001
+    _splats_file(model, 50, 0)
+    assert _main(monkeypatch, *RUN, *init, "--resume", str(ck))["budget"] == 30_001
+
+
+def test_a_checkpoint_missing_its_config_is_refused_not_a_traceback(tmp_path, monkeypatch, capsys):
+    from metal_gauss.train import write_checkpoint
+
+    write_checkpoint(tmp_path / "c.pt", {"format": "metal-gauss-checkpoint", "version": 1})
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, *RUN, "--resume", str(tmp_path / "c.pt"))
+    assert "--resume" in capsys.readouterr().err
 
 
 def test_a_finished_run_is_not_resumed(tmp_path, monkeypatch, capsys):
@@ -251,20 +288,25 @@ def _floats(ck) -> dict:
     return out
 
 
-def _differing(a, b) -> float:
-    """The largest fraction of any one tensor of float state that is not bit-identical."""
+def _differing(a, b) -> dict[str, float]:
+    """Per tensor of float state, the fraction that is not bit-identical."""
     fa, fb = _floats(a), _floats(b)
     assert fa.keys() == fb.keys()
-    return max((fa[k] != fb[k]).float().mean().item() for k in fa)
+    return {k: (fa[k] != fb[k]).float().mean().item() for k in fa}
 
 
-def _same_schedule(a, b) -> None:
-    """What no float noise can change: where the run is and what it will draw next."""
+def _same_schedule(a, b, streams=("torch", "mps")) -> None:
+    """What no float noise can change: where the run is and what it will draw next.
+
+    The MPS stream only while nothing has relocated since the checkpoint:
+    relocation draws one sample per dead splat, and float noise can move a
+    splat across the dead threshold.
+    """
     assert a["step"] == b["step"] and a["active"] == b["active"]
     assert torch.equal(a["views"]["order"], b["views"]["order"])
     assert a["views"]["next"] == b["views"]["next"]
     assert a["views"]["rng"] == b["views"]["rng"]
-    for k in ("torch", "mps"):
+    for k in streams:
         if k in a["rng"]:
             assert torch.equal(a["rng"][k], b["rng"][k]), k
     assert a["rng"]["numpy"] == b["rng"]["numpy"] and a["rng"]["python"] == b["rng"]["python"]
@@ -273,22 +315,27 @@ def _same_schedule(a, b) -> None:
 
 @mps
 def test_half_a_run_and_a_resume_is_the_run(tmp_path, monkeypatch):
-    """Straight 50 steps twice, and 25 + resume 25.
+    """50 steps with a checkpoint at 25, and a resume from it.
 
     The pipeline is not bit-deterministic: rasterize_backward sums gradients
     with float atomics in no fixed order, and Adam turns a sign flip in a
     near-zero gradient into a full-size step. Two straight runs here usually
     first differ at step 2, in a handful of values, and relocation spreads it.
 
-    So: five steps after the resume, with no densification in between, every
-    float of the state must be bit-identical up to a few such values, and the
-    schedule position and every random stream exactly so. A resume that loses
-    any piece of state differs in far more. At the end, the resumed run must be
-    no further from the run it continued than a second straight run is.
+    So the check is five steps after the resume, with no densification in
+    between. The schedule position and every random stream must be identical,
+    and at most 1% of any one float tensor may differ. Measured over five tries
+    of this test: no value differed in four, and 0.06% of one tensor in the
+    fifth, while two straight runs differed in 0.8% to 73% at the same step. A
+    resume that loses any one piece of state makes 18% to 100% of some tensor
+    differ. Nothing is retried: a failure prints every tensor's fraction, so a
+    flake can be told from a break.
+
+    There is no float comparison at step 50. Against a second straight run or
+    a second resume it would only compare two draws of the same noise.
     """
     scene = _write_scene(tmp_path / "mini")
     s1, r1 = _run(monkeypatch, scene, tmp_path, "s1", "--checkpoint-every", "5")
-    s2, _ = _run(monkeypatch, scene, tmp_path, "s2")
     half = tmp_path / "s1.step000025.pt"
     rs, rr = _run(monkeypatch, scene, tmp_path, "rs", "--resume", str(half),
                   "--checkpoint-every", "5")
@@ -297,20 +344,20 @@ def test_half_a_run_and_a_resume_is_the_run(tmp_path, monkeypatch):
 
     a, b = read_checkpoint(tmp_path / "s1.step000030.pt"), read_checkpoint(tmp_path / "rs.step000030.pt")
     _same_schedule(a, b)
-    assert _differing(a, b) <= 0.01, _differing(a, b)
-
-    _same_schedule(s1, rs)
-    straight, resumed = _differing(s1, s2), _differing(s1, rs)
-    assert resumed <= straight + 0.02, (resumed, straight)
-    if straight == 0.0:
-        assert resumed == 0.0
+    fractions = _differing(a, b)
+    assert max(fractions.values()) <= 0.01, \
+        "differing at step 30: " + ", ".join(f"{k} {v:.4%}" for k, v in sorted(fractions.items()))
+    _same_schedule(s1, rs, streams=("torch",))
 
     res = rr["resume"]
-    assert res["path"] == str(half.resolve())
+    assert res["path"] == str(half), "as given, like the init path"
     assert res["sha256"] == hashlib.sha256(half.read_bytes()).hexdigest()
     assert res["step"] == 25 and res["resumed"] is None
-    assert res["build"]["git"] == r1["env"]["git"], "the build that trained the first part"
+    assert res["env"]["git"] == r1["env"]["git"], "the build that trained the first part"
+    assert res["env"]["torch"] == r1["env"]["torch"]
     assert 0 < res["wall_s"] <= rr["metrics"]["wall_s"], "wall-clock counts both parts"
+    assert rr["checkpoint"] == {"path": str(tmp_path / "rs.pt"), "sha256": hashlib.sha256(
+        (tmp_path / "rs.pt").read_bytes()).hexdigest()}
     assert r1["resume"] is None
     assert rr["init"] == r1["init"] == {"source": "scene"}
     assert [e["step"] for e in rr["log"] if e["step"] <= 25] == \
@@ -335,15 +382,10 @@ def test_a_resumed_init_run_is_still_attributed_to_its_file(tmp_path, monkeypatc
     init = ("--init-ply", str(tmp_path / "a.ply"))
     s1, r1 = _run(monkeypatch, scene, tmp_path, "s1", *init, "--checkpoint-every", "25")
     (tmp_path / "a.ply").write_bytes(b"not the file any more")
-    with pytest.raises(SystemExit):
-        # same command, but --init-ply's count is read by main(): it must exist
-        _run(monkeypatch, scene, tmp_path, "rs", *init,
-             "--resume", str(tmp_path / "s1.step000025.pt"))
-    export_ply(_trained(1500), str(tmp_path / "a.ply"))
     rs, rr = _run(monkeypatch, scene, tmp_path, "rs", *init,
                   "--resume", str(tmp_path / "s1.step000025.pt"))
 
     assert rr["init"] == r1["init"] and r1["init"]["source"] == "file"
     assert rr["resolved"]["start_active"] == r1["resolved"]["start_active"] == 1500
     assert rr["log"][0] == r1["log"][0] and rr["log"][0]["step"] == 0
-    _same_schedule(s1, rs)
+    _same_schedule(s1, rs, streams=("torch",))

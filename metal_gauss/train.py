@@ -368,7 +368,9 @@ CHECKPOINT_VERSION = 1
 
 # Flags that change what a run writes or shows, never what it computes: a
 # resume may change these. Every other flag must match, so a knob added later
-# is compared by default rather than waved through.
+# is compared by default rather than waved through. That also means a new flag
+# refuses checkpoints written before it existed (the checkpoint has no value
+# for it) until it is listed here, if it belongs here.
 RESUME_MAY_DIFFER = frozenset({
     "out", "report", "export", "export_every", "eval_every",
     "viewer", "viewer_host", "viewer_port", "viewer_budget",
@@ -460,7 +462,8 @@ def write_checkpoint(path, ck: dict) -> None:
 
     Through a temporary file and a rename: a run killed mid-write, which is
     when a checkpoint is wanted most, must not replace the last good one with a
-    truncated one.
+    truncated one. There is no fsync, so this holds against a killed process,
+    not against a power cut.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -514,10 +517,16 @@ def train(args) -> dict:
     ck, resume = None, None
     if getattr(args, "resume", None):
         ck = read_checkpoint(args.resume)
-        # The build that trained the first part, and that part's own resume if
-        # it was one: a chain of resumes stays attributable end to end.
-        resume = {"path": str(Path(args.resume).resolve()), "sha256": sha256_of(args.resume),
-                  "step": ck["step"], "wall_s": ck["wall_s"], "build": ck["build"],
+        if ck["config"] != config:
+            # main() checked this file; it may have been replaced since
+            raise ValueError(f"{args.resume} changed after it was checked:\n  "
+                             + "\n  ".join(resume_mismatches(ck["config"], config)))
+        # The environment that trained the first part, and that part's own
+        # resume if it was one: a chain of resumes stays attributable end to
+        # end. The path as given, like the init path; the hash is the identity.
+        resume = {"path": str(args.resume), "sha256": sha256_of(args.resume),
+                  "step": ck["step"], "wall_s": ck["wall_s"], "env": ck["env"],
+                  "preview_s": ck["preview_s"], "paused_s": ck["paused_s"],
                   "resumed": ck["resume"]}
     if args.blender:
         from metal_gauss.blender import load_blender
@@ -626,6 +635,8 @@ def train(args) -> dict:
     # Wall-clock is the result's whole cost: what the checkpointed part took,
     # plus this process. The time between the two processes is not in it.
     wall_before = ck["wall_s"] if ck is not None else 0.0
+    preview_before = ck["preview_s"] if ck is not None else 0.0
+    paused_before_resume = ck["paused_s"] if ck is not None else 0.0
 
     # Capacity ramp: start small (cheap early steps) and grow to the cap by
     # grow_until. This is ADC's curriculum without ADC's bookkeeping -- and it
@@ -658,7 +669,7 @@ def train(args) -> dict:
         grad_sum = ck["grad_sum"].to(device)
         grad_hits = ck["grad_hits"].to(device)
 
-    build = _build()
+    env = _env()
 
     def checkpoint(path, step: int) -> None:
         write_checkpoint(path, {
@@ -673,7 +684,9 @@ def train(args) -> dict:
                       "next": oi},
             "rng": rng_state(),
             "log": log, "wall_s": wall_before + clock.elapsed(),
-            "build": build, "resume": resume,
+            "preview_s": preview_before + (live.preview_s if live is not None else 0.0),
+            "paused_s": paused_before_resume + clock.paused_s,
+            "env": env, "resume": resume,
         })
 
     step_times: list[float] = []
@@ -888,8 +901,10 @@ def train(args) -> dict:
             checkpoint(Path(args.checkpoint).with_suffix(f".step{step:06d}.pt"), step)
 
     wall_s = wall_before + clock.elapsed()
+    saved = None
     if args.checkpoint:
         checkpoint(args.checkpoint, args.steps)
+        saved = {"path": str(args.checkpoint), "sha256": sha256_of(args.checkpoint)}
         print(f"checkpoint {args.checkpoint}")
     export, failed = None, None
     if args.export:
@@ -907,8 +922,9 @@ def train(args) -> dict:
             export = {"path": str(args.export), "error": f"{type(e).__name__}: {e}"}
             failed = failed or e
     out = _run_report(args, log, wall_s, active,
-                      preview_s=live.preview_s if live is not None else 0.0,
-                      paused_s=clock.paused_s, init=init, export=export, resume=resume)
+                      preview_s=preview_before + (live.preview_s if live is not None else 0.0),
+                      paused_s=paused_before_resume + clock.paused_s,
+                      init=init, export=export, resume=resume, checkpoint=saved)
     for dest in (args.out, getattr(args, "report", None)):
         if dest:
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
@@ -1036,9 +1052,11 @@ def _git_checkout_root(source: Path) -> Path | None:
     return None
 
 
-def _build() -> dict:
-    """Which code this is: the installed version, and the commit and dirty state of
-    the checkout that holds this file, if it is one (see _git_checkout_root)."""
+def _env() -> dict:
+    """Which code ran, and on what: the installed version, the commit and dirty
+    state of the checkout that holds this file if it is one (see
+    _git_checkout_root), torch, and the machine. torch is here because it changes
+    numerics, so a resume that crossed a torch upgrade says so."""
     root = _git_checkout_root(Path(__file__))
 
     def _git(*a):
@@ -1055,12 +1073,14 @@ def _build() -> dict:
     except importlib.metadata.PackageNotFoundError:   # uninstalled checkout
         version = None
     return {"version": version, "git": _git("rev-parse", "--short", "HEAD"),
-            "dirty": bool(_git("status", "--porcelain"))}
+            "dirty": bool(_git("status", "--porcelain")),
+            "torch": str(torch.__version__), "platform": platform.platform(),
+            "machine": platform.machine()}
 
 
 def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0,
                 init: dict | None = None, export: dict | None = None,
-                resume: dict | None = None):
+                resume: dict | None = None, checkpoint: dict | None = None):
     """Everything needed to reproduce this run, recorded by the process that ran it.
 
     Records ALL of vars(args), not a curated subset. Curation is how knobs go
@@ -1081,11 +1101,11 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
     `export` names the run's own --export the same way, so an init block's
     hash leads back to the run that wrote the file. `resume` does the same
     for a run continued from a --checkpoint: its path, sha256 and step, the
-    wall-clock and build of the part before it, and that part's own resume.
-    A resumed run's init block is the original run's, carried in the
-    checkpoint.
+    wall-clock, preview and pause time and env of the part before it, and that
+    part's own resume. A resumed run's init block is the original run's,
+    carried in the checkpoint, and wall_s, preview_s and paused_s count both
+    parts. `checkpoint` names the final --checkpoint by path and sha256.
     """
-    build = _build()
 
     resolved = {k: v for k, v in sorted(vars(args).items())}
     ms = (1000.0 * wall_s / args.steps) if args.steps else None
@@ -1094,13 +1114,9 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
         "resolved": resolved,
         "init": init if init is not None else {"source": "scene"},
         "export": export,
+        "checkpoint": checkpoint,
         "resume": resume,
-        "env": {
-            **build,
-            "torch": torch.__version__,
-            "platform": platform.platform(),
-            "machine": platform.machine(),
-        },
+        "env": _env(),
         "metrics": {
             "psnr": log[-1]["psnr"] if log else None,
             "wall_s": round(wall_s, 1),
@@ -1257,8 +1273,9 @@ def main():
                          "densification state and random streams. --resume "
                          "continues from one; a .ply holds the parameters only.")
     ap.add_argument("--checkpoint-every", type=int, default=0, metavar="N",
-                    help="also write one every N steps, named "
-                         "<checkpoint>.stepNNNNNN.pt. --steps-scaler scales it.")
+                    help="also write one every N steps, named like --checkpoint "
+                         "with .stepNNNNNN.pt in place of its suffix (run.pt -> "
+                         "run.step005000.pt). --steps-scaler scales it.")
     ap.add_argument("--resume", default=None, metavar="PATH",
                     help="continue the run that wrote this checkpoint, from the step "
                          "after it. Give the command that run was given: output "
@@ -1299,38 +1316,51 @@ def main():
 
     if budget_was_auto:
         print(f"budget {args.budget:,} (auto, from {args.steps} steps)")
+    ck = None
+    if args.resume:
+        try:
+            ck = read_checkpoint(args.resume)
+            ck_init, ck_step, ck_config = ck["init"], ck["step"], ck["config"]
+        except Exception as e:          # missing, not a checkpoint, or incomplete
+            ap.error(f"--resume {args.resume}: {e!r}" if isinstance(e, KeyError)
+                     else f"--resume {args.resume}: {e}")
     if args.init_ply:
         # Read before the scene loads, so a wrong path costs a second. The
         # auto budget is tuned for a random init, and is no reason to drop
         # splats from a model: unset, it grows to hold the whole file.
-        try:
-            n_file = splat_count(args.init_ply)
-        except Exception as e:          # missing, not a splat file, malformed
-            ap.error(f"--init-ply {args.init_ply}: {e}")
-        if budget_was_auto and n_file > args.budget:
+        #
+        # A resume takes the count the first part saw, from its checkpoint: it
+        # never reads the file, so it must not need it, nor need it unchanged.
+        n_file = None
+        if ck is not None:
+            if ck_init.get("source") == "file":
+                n_file = ck_init["splats"]
+        else:
+            try:
+                n_file = splat_count(args.init_ply)
+            except Exception as e:          # missing, not a splat file, malformed
+                ap.error(f"--init-ply {args.init_ply}: {e}")
+        if budget_was_auto and n_file is not None and n_file > args.budget:
             args.budget = n_file
             print(f"budget {args.budget:,} (the --init-ply file's count, above the auto budget)")
-        kept = min(n_file, args.budget)
-        if args.grow and start_active_given and args.start_active != kept:
-            print(f"the capacity ramp starts at the file's {kept:,} splats, "
-                  f"not --start-active {args.start_active:,}")
+        if n_file is not None:
+            kept = min(n_file, args.budget)
+            if args.grow and start_active_given and args.start_active != kept:
+                print(f"the capacity ramp starts at the file's {kept:,} splats, "
+                      f"not --start-active {args.start_active:,}")
     if args.checkpoint_every and not args.checkpoint:
         ap.error("--checkpoint-every needs --checkpoint PATH to name the files")
-    if args.resume:
+    if ck is not None:
         # Checked here, against everything main() resolved, before a scene
         # loads. A resume under other settings would not continue the run: it
         # would be some third run that starts from the checkpoint's state, and
         # its numbers would be credited to the settings it did not run under.
-        try:
-            ck = read_checkpoint(args.resume)
-        except Exception as e:
-            ap.error(f"--resume {args.resume}: {e}")
-        bad = resume_mismatches(ck["config"], resume_config(args))
+        bad = resume_mismatches(ck_config, resume_config(args))
         if bad:
             ap.error("--resume: these settings differ from the run that wrote the "
                      "checkpoint, so this would not continue it:\n  " + "\n  ".join(bad))
-        if ck["step"] >= args.steps:
-            ap.error(f"--resume: the checkpoint is at step {ck['step']}, the end of this "
+        if ck_step >= args.steps:
+            ap.error(f"--resume: the checkpoint is at step {ck_step}, the end of this "
                      f"{args.steps}-step run, so there is nothing left to resume. To train "
                      f"further, start a new run from its export with --init-ply.")
         del ck
