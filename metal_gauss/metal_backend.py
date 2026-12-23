@@ -21,6 +21,7 @@ float64. These kernels are never trusted on their own.
 from __future__ import annotations
 
 import math
+import os
 import re
 import sys
 import time
@@ -31,26 +32,80 @@ import torch
 _HERE = Path(__file__).parent
 _ext = None
 
-# Longer than any build of this extension takes; past it, a lock is a leftover.
+# Longer than any build of this extension takes; past it, a FileBaton lock is
+# a leftover.
 _STALE_LOCK_S = 180.0
 
 
-def stale_lock_message(build_dir, now: float | None = None) -> str | None:
+def torch_uses_advisory_lock() -> bool:
+    """Whether this torch's `load` locks its build with flock(2), not a FileBaton.
+
+    torch 2.13 and earlier use a FileBaton, whose lock file blocks by existing;
+    torch 2.14 and 2.15 hold an flock that the kernel drops when its holder
+    exits. Asked of the module rather than the version number, so later
+    versions need no table. Anything that is not a FileBaton counts as flock, so
+    nothing here ever advises deleting a lock that might be held.
+    """
+    try:
+        import torch.utils.cpp_extension as cpp_extension
+    except Exception:                    # no build machinery at all: nothing to say
+        return True
+    return not hasattr(cpp_extension, "FileBaton")
+
+
+def _held_elsewhere(lock: Path) -> bool:
+    """Whether another process holds an flock on `lock` at this moment.
+
+    Tries for the lock without waiting and lets go at once. A build starting in
+    that instant retries a few milliseconds later, as it would for any holder.
+    """
+    import fcntl
+
+    try:
+        fd = os.open(lock, os.O_RDONLY)
+    except OSError:                      # no lock, or no build directory at all
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:                      # no flock on this filesystem: cannot tell
+        return False
+    finally:
+        os.close(fd)                     # closing drops the probe's lock, if it got one
+    return False
+
+
+def stale_lock_message(build_dir, now: float | None = None,
+                       advisory: bool | None = None) -> str | None:
     """What to say about a lock sitting in the extension's build directory.
 
-    torch's `load` waits on `<build_dir>/lock` with a bare
+    `advisory` is how this torch locks (`torch_uses_advisory_lock()` if None).
+
+    In torch 2.13 and earlier, `load` waits on `<build_dir>/lock` with a bare
     `while os.path.exists(lock): sleep(0.1)` and prints nothing, because it
     builds its FileBaton without `warn_after_seconds`. A lock left behind by an
     interrupted build therefore stops every later run forever, with no output
     at all -- indistinguishable from a hung GPU until you sample the process
     and find it asleep in `time_sleep`.
 
+    In torch 2.14 and 2.15 the file stays after every build and only a held
+    flock blocks. A wait there is always another build running, never a
+    leftover, and deleting the file would let a second build start next to it.
+    So the only thing worth saying is that someone else is compiling.
+
     Nothing is deleted here. Two processes may legitimately build at once, and
     deleting another one's lock would corrupt its build; saying what the file
     is costs nothing and is what the wait itself never says.
     """
+    if advisory is None:
+        advisory = torch_uses_advisory_lock()
+    lock = Path(build_dir) / "lock"
+    if advisory:
+        if not _held_elsewhere(lock):
+            return None
+        return f"waiting for the kernel build lock at {lock}; another process is compiling."
     try:
-        lock = Path(build_dir) / "lock"
         age = (now if now is not None else time.time()) - lock.stat().st_mtime
     except OSError:                      # no lock, or no build directory at all
         return None
