@@ -160,9 +160,10 @@ learning rate keeps decaying from where it was, and the other schedules carry on
   past `--steps`, start a new run from the export with `--init-ply`.
 - **Not bit for bit:** float atomics in the backward sum gradients in no fixed order, so two
   straight runs are not bit-identical either, and relocation turns a difference in the last bit
-  into different splats. On lego at 3000 steps, two straight runs ended at 27.68 and 27.89 dB.
-  Two resumes of the first, from its step-1500 checkpoint, ended at 27.73 and 27.76: inside that
-  spread.
+  into different splats. On lego at 3000 steps, two straight runs ended at 27.79 and 27.91 dB,
+  0.12 apart. Two resumes of the first, from its step-1500 checkpoint, ended at 27.88 and 27.77:
+  0.09 and 0.01 from the run they continued, and 0.11 from each other. One measurement at 3000
+  steps; the 0.19 dB noise floor under Caveats is the 7k-step protocol's.
 - **Size:** about three times the `.ply`, since Adam keeps two moments per parameter. 72 MB at
   100k splats.
 - **Report:** the `resume` block holds the checkpoint's path, sha256 and step, and the commit,
