@@ -12,6 +12,7 @@ stays flat.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import platform
@@ -24,6 +25,7 @@ import torch
 
 from metal_gauss import render
 from metal_gauss.dataset import Scene, downscaled, load_scene
+from metal_gauss.io import splat_count
 from metal_gauss.schedule import (auto_budget, format_duration,  # noqa: F401
                                   remaining_s, resolve_training_schedule)
 from metal_gauss.appearance import AppearanceModel
@@ -154,6 +156,96 @@ def init_params(scene: Scene, budget: int, device: str) -> dict:
         "sh": sh.requires_grad_(True),
     }
 
+
+# Opacity 1e-6, the floor export_ply clamps to: far below relocate()'s 0.005,
+# so padding is dead, and far below the rasteriser's 1/255 alpha cutoff, so it
+# draws nothing even when it is active.
+DEAD_LOGIT = math.log(1e-6 / (1.0 - 1e-6))
+
+
+def sha256_of(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def init_params_from_file(path, budget: int, device: str) -> tuple[dict, dict]:
+    """Parameters from the splats in a .ply or .spz, fitted to `budget` rows.
+
+    Same layout as init_params, so MCMC, growth and the optimiser cannot tell
+    the difference. Returns the parameters and what was done to fit them,
+    which the run report records.
+
+    * A .ply is read as STORED (io.load_ply_params): an export round-trips bit
+      for bit, unnormalised quaternions and large logits included. An .spz is
+      lossy anyway and is read through its activations.
+    * SH: the trainer always holds degree 3. Missing bands are zero, which
+      renders exactly as if absent; bands past 3 are dropped, since the
+      rasteriser draws at most degree 3.
+    * Above the budget, the most opaque splats are kept, in file order, ties to
+      the earlier one. No random draw: the same file and budget always keep
+      the same splats, whatever the seed.
+    * Below it, the remaining rows are dead copies of the file's splats
+      (opacity 1e-6): capacity that --grow clones into, or that relocation
+      revives under --no-grow, exactly as it would any dead splat.
+    """
+    from metal_gauss.io import _format, load_ply_params
+
+    fmt = _format(path)
+    if fmt == ".spz":
+        from metal_gauss.spz import load_spz
+
+        sp = load_spz(path)
+        o = sp.opacities.double().clamp(1e-6, 1.0 - 1e-6)
+        raw = {"means": sp.means.numpy(), "quats": sp.quats.numpy(),
+               "log_scales": torch.log(sp.scales.double().clamp_min(1e-12)).numpy(),
+               "logit_opac": torch.log(o / (1.0 - o)).numpy(), "sh": sp.sh.numpy()}
+        degree = sp.sh_degree
+    else:
+        raw, degree = load_ply_params(path)
+    n_file = len(raw["means"])
+    if n_file == 0:
+        raise ValueError(f"{path}: the file holds no splats")
+
+    if n_file > budget:
+        keep = np.sort(np.argsort(-raw["logit_opac"], kind="stable")[:budget])
+        raw = {k: v[keep] for k, v in raw.items()}
+    n = len(raw["means"])
+
+    bases = min((degree + 1) ** 2, 16)
+    sh = np.zeros((n, 16, 3))
+    sh[:, :bases] = raw["sh"][:, :bases]
+    raw["sh"] = sh
+
+    pad = budget - n
+    if pad > 0:
+        src = np.arange(pad) % n
+        raw = {k: np.concatenate([v, v[src]]) for k, v in raw.items()}
+        raw["logit_opac"][n:] = DEAD_LOGIT
+
+    def leaf(a):
+        return torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(device).requires_grad_(True)
+
+    p = {k: leaf(raw[k]) for k in ("means", "log_scales", "quats", "logit_opac", "sh")}
+    info = {"source": "file", "path": str(Path(path).resolve()), "sha256": sha256_of(path),
+            "format": fmt[1:], "splats": n_file, "sh_degree": degree,
+            "kept": n, "dropped": n_file - n, "padded": max(pad, 0)}
+    return p, info
+
+
+def sh_degree_at(step: int, sh_warmup: int, floor: int = 0) -> int:
+    """SH degree drawn at `step`: one more band per `sh_warmup` steps, from `floor`.
+
+    Warmup withholds bands that have not been learnt yet. A file's bands have
+    been, so a run started from one begins at the file's degree: at 0 it would
+    draw the file without its view-dependent colour for the first 1000 steps,
+    and train the DC band to make up for it.
+    """
+    if not sh_warmup:
+        return 3
+    return min(3, max(floor, step // sh_warmup))
 
 
 def split_sh(p: dict) -> dict:
@@ -298,7 +390,26 @@ def train(args) -> dict:
     # count measured +0.03 dB [-0.04, +0.10] there and +0.23 dB on room1 at
     # 10k steps, 21% less wall time. So it is on by default, with those
     # settings; see bench/results/NEGATIVE_RESULTS.md.
-    p = init_params(scene, args.budget, device)
+    init = {"source": "scene"}
+    sh_floor = 0
+    if getattr(args, "init_ply", None):
+        # A new run that starts from the file: fresh optimiser, every schedule
+        # from step 0. Only the parameters come from the file.
+        p, init = init_params_from_file(args.init_ply, args.budget, device)
+        sh_floor = min(3, init["sh_degree"])
+        fit = (f"kept the {init['kept']:,} most opaque" if init["dropped"]
+               else f"{init['padded']:,} dead rows of capacity" if init["padded"]
+               else "exactly the budget")
+        print(f"init from {args.init_ply}: {init['splats']:,} splats, SH degree "
+              f"{init['sh_degree']}; {fit}")
+        if init["sh_degree"] > 3:
+            print("  SH bands above 3 dropped: the rasteriser draws at most degree 3")
+        if args.grow:
+            # The capacity ramp starts where the file is, not at a count chosen
+            # for a random init; set on args so the report and ETA see it.
+            args.start_active = init["kept"]
+    else:
+        p = init_params(scene, args.budget, device)
     # Position LR is relative to scene scale, and SH bands 1+ train 20x colder
     # than DC: with ~160 views, hot high-band SH memorises per-view shading and
     # costs held-out PSNR. Both conventions come from Inria 3DGS / Brush.
@@ -364,6 +475,19 @@ def train(args) -> dict:
 
     step_times: list[float] = []
     eval_s = 0.0
+    sh_deg = sh_degree_at(0, args.sh_warmup, sh_floor)
+    if init["source"] == "file":
+        # The file's own score, before any step changes it: what this run is
+        # measured against, and the check that it started where the file is.
+        psnr = evaluate(p, scene, device, sh_degree=sh_deg, active=active,
+                        background=bg, antialias=args.antialias, filter_3d=filter_3d)
+        if live is not None:
+            live.set_psnr(psnr)
+            live.heldout_ready()
+        print(f"step {0:>6}  heldout PSNR {psnr:.2f} dB  {active/1000:.0f}k splats  "
+              f"(the init file, before any step)", flush=True)
+        log.append({"step": 0, "psnr": psnr, "wall_s": round(clock.elapsed(), 1),
+                    "active": active})
     for step in range(1, args.steps + 1):
         t_step = time.perf_counter()
         paused_before = clock.paused_s
@@ -378,7 +502,7 @@ def train(args) -> dict:
         cur_lr_means = lr_means0 * (lr_decay ** step)
         opt.param_groups[0]["lr"] = cur_lr_means
         # SH degree warmup: +1 band per warmup interval
-        sh_deg = min(3, step // args.sh_warmup) if args.sh_warmup else 3
+        sh_deg = sh_degree_at(step, args.sh_warmup, sh_floor)
 
         # Coarse-to-fine: start at 1/2^num_downscales and double on a schedule.
         # Off by default (num_downscales=0) until the Pareto curve says it wins;
@@ -549,7 +673,7 @@ def train(args) -> dict:
 
     out = _run_report(args, log, clock.elapsed(), active,
                       preview_s=live.preview_s if live is not None else 0.0,
-                      paused_s=clock.paused_s)
+                      paused_s=clock.paused_s, init=init)
     for dest in (args.out, getattr(args, "report", None)):
         if dest:
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
@@ -679,7 +803,8 @@ def _git_checkout_root(source: Path) -> Path | None:
     return None
 
 
-def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0):
+def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0,
+                init: dict | None = None):
     """Everything needed to reproduce this run, recorded by the process that ran it.
 
     Records ALL of vars(args), not a curated subset. Curation is how knobs go
@@ -692,6 +817,11 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
     args is read AFTER main() has resolved auto_budget, resolution_schedule,
     start_active clamping and the steps-scaler, so these are the values that
     actually ran, by construction rather than by convention.
+
+    `init` says where the parameters started: the scene's own points, or a
+    file, by absolute path and sha256. A path alone would not do: an
+    --export-every checkpoint is overwritten by the next run that writes it,
+    and a number trained from a file nobody can identify is unattributable.
     """
     root = _git_checkout_root(Path(__file__))
 
@@ -709,6 +839,7 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
     return {
         "schema": 1,
         "resolved": resolved,
+        "init": init if init is not None else {"source": "scene"},
         "env": {
             "version": running_version(),
             "git": _git("rev-parse", "--short", "HEAD"),
@@ -848,6 +979,12 @@ def main():
     ap.add_argument("--export", default=None,
                     help="write the trained scene here: a .ply, or an .spz (lossy, "
                          "about a tenth of the size, opens in web viewers)")
+    ap.add_argument("--init-ply", default=None, metavar="PATH",
+                    help="start from the splats in this .ply or .spz instead of "
+                         "the scene's points: a new run, with a fresh optimiser "
+                         "and every schedule from step 0. Above --budget the most "
+                         "opaque are kept; an unset --budget grows to the file's "
+                         "count rather than drop any.")
     ap.add_argument("--export-every", type=int, default=0,
                     help="also write a checkpoint ply every N steps, named "
                          "<export>.stepNNNNNN.ply. Used to build the wall-clock "
@@ -882,6 +1019,17 @@ def main():
 
     if budget_was_auto:
         print(f"budget {args.budget:,} (auto, from {args.steps} steps)")
+    if args.init_ply:
+        # Read before the scene loads, so a wrong path costs a second. The
+        # auto budget is tuned for a random init, and is no reason to drop
+        # splats from a model: unset, it grows to hold the whole file.
+        try:
+            n_file = splat_count(args.init_ply)
+        except Exception as e:          # missing, not a splat file, malformed
+            ap.error(f"--init-ply {args.init_ply}: {e}")
+        if budget_was_auto and n_file > args.budget:
+            args.budget = n_file
+            print(f"budget {args.budget:,} (the --init-ply file's count, above the auto budget)")
     if args.steps_scaler != 1.0:
         print(f"steps_scaler {args.steps_scaler}: {args.steps} steps, relocate every "
               f"{args.relocate_every}, eval every {args.eval_every}, "

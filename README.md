@@ -94,6 +94,39 @@ Every 8th view is held out. The exported `.ply` is standard INRIA-convention 3DG
 the step count; `--budget` overrides it. Blender scenes are **not vendored** — unpack
 [nerf_synthetic](https://github.com/bmild/nerf) into `data/nerf_synthetic/`.
 
+### Start from a .ply
+
+```bash
+metal-gauss-train --blender data/nerf_synthetic/lego --steps 3000 --init-ply lego.ply --num-downscales 0
+```
+
+`--init-ply` starts from the splats in a `.ply` or `.spz` instead of the scene's points: an
+`--export`, an `--export-every` checkpoint, or a model made elsewhere. The file has to be in the
+scene's world frame already; nothing here registers one to the other. It is a new run. The
+optimiser starts empty and every schedule starts at step 0: learning rate, resolution, capacity
+ramp, regularisers. The run evaluates once before its first step, and that number is the file's
+own score, the one the run has to beat.
+
+- **Exact:** a `.ply` this trainer wrote comes back bit for bit, so the first held-out PSNR is the
+  exporting run's last. An `.spz` starts from its quantised values (27.55 dB for the same lego
+  model).
+- **SH:** bands the file lacks start at zero. Bands it has are drawn from the first step rather
+  than withheld by `--sh-warmup`. Bands above degree 3 are dropped.
+- **Budget:** left unset, it grows to the file's count rather than drop a splat. Set below the
+  file's count, the most opaque splats are kept, with no random draw, so the same file and budget
+  always keep the same ones. Keeping half of that lego model scored 27.51 dB this way against
+  23.36 for a seeded random half. Set above the file's count, the spare rows are capacity: growth
+  ramps from the file's count, or with `--no-grow`, relocation fills them at the first
+  densification step.
+- **Coarse-to-fine:** `--num-downscales` still applies, and a trained model pays for it. On lego, a
+  3000-step run exported at 27.65 dB, and a new 3000-step run from that file scored 27.65 before
+  its first step. With `--num-downscales 0` it then scored 28.69, 29.97 and 30.73 at steps 1000,
+  2000 and 3000. With the default of 2, its first thousand steps ran at quarter resolution and it
+  fell to 21.12 at step 1000, then ended at 30.38. One run each.
+- **Report:** the `init` block of the run report holds the file's absolute path and sha256.
+- A `--filter-3d` export has the filter baked in, so a `--filter-3d` run started from it filters
+  twice.
+
 ## 🎥 Render
 
 ```bash
