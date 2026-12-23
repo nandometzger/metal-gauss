@@ -85,6 +85,36 @@ def save_ply(splats: Splats, path: str | Path) -> None:
 
 
 def load_ply(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Splats:
+    raw, degree = load_ply_params(path)
+    scales = np.exp(raw["log_scales"])
+    opac = 1.0 / (1.0 + np.exp(-raw["logit_opac"]))                 # sigmoid
+    quats = raw["quats"]
+    quats = quats / np.linalg.norm(quats, axis=1, keepdims=True).clip(1e-12)
+
+    t = lambda a: torch.as_tensor(a, dtype=dtype, device=device)
+    return Splats(t(raw["means"]), t(quats), t(scales), t(opac), t(raw["sh"]), degree)
+
+
+def splat_count(path: str | Path) -> int:
+    """How many splats a .ply or .spz holds. A binary .ply answers from its header
+    (plyfile maps the data, it does not read it); an ASCII one is parsed whole."""
+    if _format(path) == ".spz":
+        return len(load_splats(path))
+    from plyfile import PlyData
+
+    return PlyData.read(str(path))["vertex"].count
+
+
+def load_ply_params(path: str | Path) -> tuple[dict[str, np.ndarray], int]:
+    """The values a .ply stores, before any activation, and its SH degree.
+
+    `means`, `quats` (wxyz, as stored: not normalised), `log_scales`,
+    `logit_opac` and `sh` (N, bases, 3), as float64. A float32 file -- every
+    file `export_ply` writes -- converts back to float32 exactly, so a trainer
+    starting from these resumes the exported parameters bit for bit. Going
+    through `load_ply` instead would not: normalising the quaternion changes
+    the parameter, and a sigmoid then a logit does not return a large logit.
+    """
     from plyfile import PlyData
 
     v = PlyData.read(str(path))["vertex"]
@@ -95,8 +125,8 @@ def load_ply(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Spla
 
     means = np.stack([col("x"), col("y"), col("z")], axis=1)
     quats = np.stack([col(f"rot_{i}") for i in range(4)], axis=1)   # wxyz
-    scales = np.exp(np.stack([col(f"scale_{i}") for i in range(3)], axis=1))
-    opac = 1.0 / (1.0 + np.exp(-col("opacity")))                    # sigmoid
+    log_scales = np.stack([col(f"scale_{i}") for i in range(3)], axis=1)
+    logit_opac = col("opacity")
 
     n_rest = len([n for n in names if n.startswith("f_rest_")])
     # `// 3` on its own truncates: 46 coefficients would read as 45, silently
@@ -117,10 +147,8 @@ def load_ply(path: str | Path, device: str = "cpu", dtype=torch.float32) -> Spla
         for b in range(per_channel):
             sh[:, b + 1, c] = col(f"f_rest_{c * per_channel + b}")
 
-    quats = quats / np.linalg.norm(quats, axis=1, keepdims=True).clip(1e-12)
-
-    t = lambda a: torch.as_tensor(a, dtype=dtype, device=device)
-    return Splats(t(means), t(quats), t(scales), t(opac), t(sh), degree)
+    return {"means": means, "quats": quats, "log_scales": log_scales,
+            "logit_opac": logit_opac, "sh": sh}, degree
 
 
 SPLAT_SUFFIXES = (".ply", ".spz")

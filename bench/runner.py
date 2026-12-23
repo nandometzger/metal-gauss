@@ -124,8 +124,15 @@ def build_cmd(spec: dict, report: Path) -> list[str]:
     return cmd
 
 
-def check(spec: dict, report: dict) -> list[str]:
-    """Compare requested against resolved. Returns the unexpected divergences."""
+def check(spec: dict, report: dict, *, allow_init_file: bool = False) -> list[str]:
+    """Compare requested against resolved. Returns the unexpected divergences.
+
+    A run that started from a file (--init-ply) is refused unless the caller
+    opts in: it is not a from-scratch number, and a sweep row keeps `resolved`
+    and `env` but not the init block that holds the file's hash. A benchmark
+    that means to measure refinement passes allow_init_file=True, and run()
+    records that it did.
+    """
     resolved = report.get("resolved")
     if resolved is None:
         raise RunFailed("report has no 'resolved' block -- trainer too old? "
@@ -134,6 +141,11 @@ def check(spec: dict, report: dict) -> list[str]:
     if resolved.get("viewer"):
         bad.append("viewer: the live preview shares the GPU with training, so this "
                    "run's timings are not comparable")
+    init = report.get("init") or {"source": "scene"}
+    if init.get("source") != "scene" and not allow_init_file:
+        bad.append(f"init: this run started from {init.get('path')} (sha256 "
+                   f"{init.get('sha256')}), not from the scene, so it is not a "
+                   f"from-scratch number; pass allow_init_file=True to measure one")
     for k, want in spec.items():
         if want is None or k not in resolved:
             continue
@@ -152,8 +164,26 @@ def check(spec: dict, report: dict) -> list[str]:
     return bad
 
 
+def provenance(rep: dict) -> dict:
+    """What a result row keeps of a report, so the number stays attributable.
+
+    `resolved` and `env` always. A run that started from a file (accepted only
+    with allow_init_file) also keeps its `init` block, which holds the file's
+    hash, and the opt-in itself; without them the row names a path and nothing
+    that says which file was there.
+    """
+    row = {"resolved": rep["resolved"], "env": rep["env"]}
+    init = rep.get("init") or {"source": "scene"}
+    if init.get("source") != "scene":
+        row["init"] = init
+    if rep.get("harness_allowed"):
+        row["harness_allowed"] = rep["harness_allowed"]
+    return row
+
+
 def run(spec: dict, *, report: Path | None = None, cwd: Path = ROOT,
-        timeout: float | None = None, strict: bool = True) -> dict:
+        timeout: float | None = None, strict: bool = True,
+        allow_init_file: bool = False) -> dict:
     """Train once and return the trainer's own report.
 
     Never parses stdout. Scraping is how "278,571 splats" became 571, and how a
@@ -182,8 +212,10 @@ def run(spec: dict, *, report: Path | None = None, cwd: Path = ROOT,
     rep = json.loads(report.read_text())
     rep["harness_wall_s"] = round(wall, 1)
     rep["cmd"] = cmd
+    if allow_init_file:
+        rep["harness_allowed"] = ["init_file"]
 
-    bad = check(spec, rep)
+    bad = check(spec, rep, allow_init_file=allow_init_file)
     if bad:
         detail = "\n  ".join(bad)
         rep["divergence"] = bad

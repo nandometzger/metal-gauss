@@ -94,6 +94,49 @@ Every 8th view is held out. The exported `.ply` is standard INRIA-convention 3DG
 the step count; `--budget` overrides it. Blender scenes are **not vendored** — unpack
 [nerf_synthetic](https://github.com/bmild/nerf) into `data/nerf_synthetic/`.
 
+### Start from a .ply
+
+```bash
+metal-gauss-train --blender data/nerf_synthetic/lego --steps 3000 --init-ply lego.ply
+```
+
+`--init-ply` starts from the splats in a `.ply` or `.spz` instead of the scene's points: an
+`--export`, an `--export-every` snapshot, or a model made elsewhere. The file has to be in the
+scene's world frame already; nothing here registers one to the other. It is a new run. The
+optimiser starts empty, and the learning rate, capacity ramp and regularisers start at step 0. Two
+defaults change, because both exist for a random init: SH warmup starts at the bands the file
+already has, and `--num-downscales` defaults to 0. The run evaluates once before its first step,
+which costs one more held-out pass. That number is the file's own score, the one the run has to
+beat.
+
+- **Exact:** a `.ply` this trainer wrote comes back bit for bit. Under the same `--antialias` and
+  without `--filter-3d`, the first held-out PSNR is the exporting run's last. An `.spz` starts from
+  its quantised values (27.62 dB for the 3000-step lego export below, against 27.69 as a `.ply`).
+- **SH:** bands the file lacks start at zero, and bands above degree 3 are dropped. Warmup starts
+  at the highest band with anything in it, so an export that never reached band 3 still warms it
+  up.
+- **Budget:** left unset, it grows to the file's count rather than drop a splat. Set below the
+  file's count, the most opaque splats are kept, with no random draw, so the same file and budget
+  always keep the same ones. On that lego export, keeping half this way scored 27.48 dB,
+  against 23.35 for a seeded random half and 21.47 by opacity × volume. At a quarter, every rule
+  fell far below the model, and this one was the worst of the three: 17.88, against 18.15 random
+  and 19.21 by opacity × volume. Set above the file's count, the spare rows are capacity: growth
+  ramps from the file's count (in place of `--start-active`), or with `--no-grow`, relocation
+  fills them at the first densification step.
+- **Coarse-to-fine is off unless asked for.** It is a curriculum for a random init, and a trained
+  model pays for it. A 3000-step lego run exported at 27.69 dB, and a new 3000-step run from that
+  file scored 27.69 before its first step, then 28.77, 30.01 and 30.71 at steps 1000, 2000 and
+  3000. With `--num-downscales 2`, its first thousand steps ran at quarter resolution, and it fell
+  to 21.27 at step 1000 before ending at 30.29. On chair the export scored 28.64, the default run
+  30.34, 31.90 and 32.70, and at 2 it fell to 23.86 before ending at 31.95. One run each. A coarse
+  prediction may still want coarse-to-fine, so the flag stays.
+- **Report:** the run's `init` block holds the file's path and sha256, and the exporting run's
+  `export` block holds the same hash.
+- `--filter-3d` bakes its filter into an export, so a `--filter-3d` run started from such a file
+  filters twice. The trainer says so when both are set.
+- `bench/runner.py` refuses an init run's report unless the caller passes `allow_init_file=True`:
+  it is not a from-scratch number.
+
 ## 🎥 Render
 
 ```bash
