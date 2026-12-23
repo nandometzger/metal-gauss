@@ -94,7 +94,7 @@ def test_heldout_decodes_only_once(scene_root, monkeypatch):
 
 
 def test_heldout_views_keep_their_identity(scene_root):
-    """`downscaled()` caches its pyramid on id(view); new objects would leak."""
+    """`downscaled()` caches its pyramid on the view; new objects would defeat it."""
     scene = load_blender(scene_root, max_resolution=16, n_init=8)
     assert scene.heldout[2] is scene.heldout[2]
     assert list(scene.heldout)[2] is scene.heldout[2]

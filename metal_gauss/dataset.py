@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -17,9 +17,11 @@ class View:
     image: torch.Tensor      # (H,W,3) float32 in [0,1], cpu
     K: torch.Tensor          # (3,3)
     viewmat: torch.Tensor    # (4,4) world2cam
-
-
-_PYRAMID: dict = {}
+    # downscaled() fills this. It lives and dies with the view: keyed by
+    # id(view) in a module dict, a new view at a freed view's address was
+    # handed the freed view's image, K and pose.
+    _pyramid: dict = field(default_factory=dict, init=False, repr=False,
+                           compare=False)
 
 
 def downscaled(v: View, factor: int) -> View:
@@ -38,8 +40,7 @@ def downscaled(v: View, factor: int) -> View:
     """
     if factor <= 1:
         return v
-    key = (id(v), factor)
-    hit = _PYRAMID.get(key)
+    hit = v._pyramid.get(factor)
     if hit is not None:
         return hit
 
@@ -55,9 +56,7 @@ def downscaled(v: View, factor: int) -> View:
     K[1, 1] *= sy; K[1, 2] *= sy
 
     out = View(v.name, img.contiguous(), K, v.viewmat)
-    if len(_PYRAMID) > 4096:          # bounded; scenes have a few hundred views
-        _PYRAMID.clear()
-    _PYRAMID[key] = out
+    v._pyramid[factor] = out
     return out
 
 
@@ -70,8 +69,8 @@ class LazyViews(Sequence):
     length is answered without touching a PNG.
 
     Materialisation happens once and the resulting View objects are kept:
-    `downscaled()` caches its pyramid on `id(view)`, so handing out fresh
-    objects per access would silently defeat that cache.
+    `downscaled()` caches its pyramid on the view object, so handing out
+    fresh objects per access would silently defeat that cache.
     """
 
     def __init__(self, count: int, materialise):
