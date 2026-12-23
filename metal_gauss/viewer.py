@@ -519,9 +519,10 @@ class Look:
     sh_degree: int | None = None
 
 
-# Google's Turbo colormap (Anton Mikhailov, 2019, Apache-2.0): every fifth of
-# its 256 entries, which are the ones matplotlib ships as "turbo". Interpolated
-# linearly, this stays within 0.66/255 of the full table, under one 8-bit level.
+# Turbo colormap. Copyright 2019 Google LLC. SPDX-License-Identifier: Apache-2.0.
+# Author: Anton Mikhailov. https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f
+# Modified: every fifth row of the 256-entry table (rows 0, 5, ..., 255), interpolated
+# linearly; within 0.66/255 of the full table. See NOTICE.
 _TURBO = (
     (0.18995, 0.07176, 0.23217), (0.21291, 0.12947, 0.37314), (0.23236, 0.18603, 0.50004),
     (0.24830, 0.24143, 0.61286), (0.26074, 0.29568, 0.71162), (0.26967, 0.34878, 0.79631),

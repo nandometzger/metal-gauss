@@ -1,0 +1,16 @@
+metal-gauss
+Copyright (c) 2026 Nando Metzger. Licensed under the MIT License, see LICENSE.
+
+Third-party material
+--------------------
+
+metal_gauss/viewer.py contains a subsample of the Turbo colormap: every fifth
+row of its 256-entry table, interpolated linearly.
+
+    Turbo colormap. Copyright 2019 Google LLC.
+    SPDX-License-Identifier: Apache-2.0
+    Author: Anton Mikhailov
+    https://gist.github.com/mikhailov-work/ee72ba4191942acecc03fe6da94fc73f
+
+It is licensed under the Apache License, Version 2.0. You may obtain a copy of
+the License at https://www.apache.org/licenses/LICENSE-2.0
