@@ -170,6 +170,18 @@ The Lens panel is the same thin lens as `--aperture`. It refines while the camer
 the running mean at 8, 16, 32 and 64 samples and then at all of them. `--up`, `--convention`, `--fov`
 and `--background` mean what they do for `metal-gauss-render`.
 
+The Render panel's **Mode** shows colour, depth or alpha, which is the quickest way to tell whether
+a scene that looks wrong has a geometry problem or a colour problem. Depth is each splat's
+camera-space z, composited like colour and divided by alpha, so a soft edge reads at the depth of
+its own surface. It is coloured with Turbo, near blue to far red, over the frame's own 2nd to 98th
+percentile weighted by alpha, so the colours follow whatever is on screen and change as the camera
+moves. The range is never narrower than 5% of the median depth, so a flat wall's splat jitter is
+not stretched over the whole map, and what stands in front of or behind a wall takes the end
+colours. Alpha is grey: white is opaque, black is empty. **SH degree** draws colour with only the
+lower bands, down to 0, the view-independent base colour, which shows how much of a scene's look
+depends on the view; a degree-0 file has no slider. Each browser keeps its own mode and degree.
+Exported videos are always colour at the file's own degree, and a cropped file keeps all its bands.
+
 The Crop panel cuts away what you do not want: drag the box, rotate it, or set its size, and
 everything outside it disappears from the view, from an exported video, and from **Export cropped
 .ply**. A short run leaves a haze of near-transparent floaters around the model, and this is what

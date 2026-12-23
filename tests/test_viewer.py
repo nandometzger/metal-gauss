@@ -24,10 +24,13 @@ from metal_gauss.dataset import LazyViews
 from metal_gauss.render_path import _GL2CV, intrinsics, look_at, render_frames, world_to_camera
 from metal_gauss.viewer import (
     CropBox,
+    Look,
     PreviewBudget,
     RenderScheduler,
     SnapState,
     TrainClock,
+    depth_image,
+    depth_range,
     frame_size,
     view_frame_size,
     import_viser,
@@ -39,6 +42,8 @@ from metal_gauss.viewer import (
     pose_to_viewmat,
     quat_to_matrix,
     scale_K,
+    sh_degree_for,
+    turbo,
     vertical_fov,
     vfov_from_K,
     frustums_at_eyes,
@@ -803,7 +808,523 @@ def test_no_crop_hands_the_batch_straight_through(monkeypatch):
     assert len(live._cropped(batch)) == 4
 
 
+# ---------------------------------------------------------------- render modes
+
+# Entries of Google's 256-entry Turbo table (the one matplotlib ships as
+# "turbo"), indexed 0..255. The viewer keeps every fifth; 0, 50, 100, 125, 200
+# and 255 are among those, the others fall between two of them.
+TURBO_256 = {
+    0: (0.18995, 0.07176, 0.23217), 50: (0.24946, 0.59943, 0.99835),
+    63: (0.16529, 0.72620, 0.93161), 100: (0.24797, 0.96423, 0.54303),
+    125: (0.61088, 0.99514, 0.25280), 127: (0.63323, 0.99195, 0.23937),
+    128: (0.64362, 0.98999, 0.23356), 191: (0.98590, 0.50479, 0.13367),
+    200: (0.95801, 0.39958, 0.08831), 255: (0.47960, 0.01583, 0.01055),
+}
+
+
+def _hue(rgb: torch.Tensor) -> torch.Tensor:
+    """HSV hue in degrees of (..., 3) colours."""
+    r, g, b = rgb.unbind(-1)
+    mx, mn = rgb.max(dim=-1).values, rgb.min(dim=-1).values
+    d = (mx - mn).clamp_min(1e-12)
+    h = torch.where(mx == r, ((g - b) / d) % 6.0,
+                    torch.where(mx == g, (b - r) / d + 2.0, (r - g) / d + 4.0))
+    return 60.0 * h
+
+
+def test_turbo_is_googles_table():
+    """Exact at the entries kept, within one 8-bit level between them."""
+    for i, want in TURBO_256.items():
+        got = turbo(torch.tensor(i / 255.0))
+        tol = 1e-5 if i % 5 == 0 else 1.0 / 255.0
+        assert torch.allclose(got, torch.tensor(want), atol=tol), i
+
+
+def test_turbo_runs_from_violet_to_red_without_turning_back():
+    """Turbo's hue falls monotonically, 284 degrees to under 1. A table read
+    backwards, shuffled or interpolated across the wrong rows breaks that."""
+    hue = _hue(turbo(torch.linspace(0.0, 1.0, 1001)))
+    assert hue[0] == pytest.approx(284.2, abs=0.1) and hue[-1] == pytest.approx(0.7, abs=0.1)
+    assert (hue[1:] < hue[:-1]).all()
+
+
+def test_turbo_clamps_outside_its_range():
+    out = turbo(torch.tensor([-3.0, 0.0, 1.0, 7.0]))
+    assert torch.equal(out[0], out[1]) and torch.equal(out[2], out[3])
+    assert turbo(torch.zeros(4, 5)).shape == (4, 5, 3)
+
+
+def test_depth_range_is_the_frames_own_percentiles_weighted_by_coverage():
+    """2nd to 98th percentile of the pixels' depth, each pixel weighted by its
+    alpha: a few close floaters and a faint haze far away do not stretch it."""
+    depth = torch.linspace(1.0, 2.0, 1000)
+    alpha = torch.ones(1000)
+    lo, hi = depth_range(depth, alpha)
+    assert lo == pytest.approx(1.02, abs=2e-3) and hi == pytest.approx(1.98, abs=2e-3)
+
+    # 10 opaque floaters at 0.1, and 500 haze pixels at 50 with alpha 0.02.
+    scene = torch.cat([depth, torch.full((10,), 0.1), torch.full((500,), 50.0)])
+    weights = torch.cat([alpha, torch.ones(10), torch.full((500,), 0.02)])
+    lo, hi = depth_range(scene, weights)
+    assert 1.0 <= lo < 1.05 and 1.95 < hi <= 2.0
+    _, unweighted = depth_range(scene, torch.ones_like(scene))
+    assert unweighted == 50.0, "counted as solid, the haze would take the top third"
+
+
+def test_depth_range_of_an_empty_frame_is_none():
+    assert depth_range(torch.full((8, 8), 3.0), torch.zeros(8, 8)) is None
+
+
+def test_depth_is_the_alpha_weighted_mean_not_the_raw_sum():
+    """A pixel half covered by a splat at z=4 is at depth 4, not 2: the raw sum
+    would put every soft edge nearer the camera than the surface it belongs to."""
+    total = torch.tensor([[0.5 * 4.0, 1.0 * 4.0, 1.0 * 1.0, 1.0 * 7.0]])
+    alpha = torch.tensor([[0.5, 1.0, 1.0, 1.0]])
+    bg = (0.0, 0.0, 0.0)
+    out = depth_image(total, alpha, bg)
+    assert torch.allclose(out[0, 0], 0.5 * out[0, 1], atol=1e-6)
+
+
+def test_depth_colours_run_near_blue_to_far_red_across_the_frame():
+    """Monotonic in depth: the hue falls left to right along a depth ramp."""
+    depth = torch.linspace(2.0, 6.0, 64).repeat(4, 1)
+    alpha = torch.ones_like(depth)
+    hue = _hue(depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))[0])
+    assert (hue[1:] <= hue[:-1]).all() and hue[0] > 200.0 and hue[-1] < 20.0
+
+
+def test_a_constant_depth_frame_is_one_colour_not_nan():
+    """A wall facing the camera has no range to divide by."""
+    alpha = torch.ones(8, 8)
+    out = depth_image(3.0 * alpha, alpha, (1.0, 1.0, 1.0))
+    assert torch.isfinite(out).all()
+    assert torch.allclose(out, turbo(torch.tensor(0.5)).expand(8, 8, 3), atol=1e-6)
+
+
+def test_an_empty_frame_is_all_background():
+    out = depth_image(torch.zeros(4, 6), torch.zeros(4, 6), (1.0, 0.5, 0.0))
+    assert torch.equal(out, torch.tensor([1.0, 0.5, 0.0]).expand(4, 6, 3))
+
+
+def test_uncovered_pixels_show_the_background_and_soft_ones_blend_into_it():
+    """No threshold: a pixel's coverage blends its depth colour over the
+    background, the way the colour render blends its splats."""
+    total = torch.tensor([[0.0, 0.25 * 2.0, 1.0 * 2.0, 1.0 * 5.0]])
+    alpha = torch.tensor([[0.0, 0.25, 1.0, 1.0]])
+    out = depth_image(total, alpha, (1.0, 1.0, 1.0))
+    assert torch.equal(out[0, 0], torch.ones(3))
+    assert torch.allclose(out[0, 1], 0.25 * out[0, 2] + 0.75, atol=1e-6)
+
+
+def test_a_dominant_flat_layer_does_not_hide_what_is_in_front_of_it():
+    """98% of a frame on one wall puts both its 2nd and 98th percentile on the
+    wall. The minimum span keeps the range around the wall, so a small object
+    in front (1%) takes the near end, one behind (1%) the far end, and the wall
+    the middle: three colours, not one."""
+    depth = torch.full((100, 100), 3.0)
+    depth[0, :] = 1.0
+    depth[1, :] = 5.0
+    alpha = torch.ones_like(depth)
+    out = depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))
+    assert torch.allclose(out[0, 0], turbo(torch.tensor(0.0)), atol=1e-6)
+    assert torch.allclose(out[1, 0], turbo(torch.tensor(1.0)), atol=1e-6)
+    assert torch.allclose(out[50, 50], turbo(torch.tensor(0.5)), atol=1e-6)
+
+
+def test_faint_outliers_do_not_flatten_a_shallow_object():
+    """An object 20 away with 0.5 of relief, as a zoomed-out model or a facade
+    across the street is, plus faint haze far behind and faint floaters near
+    the camera. The range stays on the object: the outliers carry almost no
+    alpha, and the unweighted nearest-to-farthest range (0.5 to 100) would
+    leave the object half a percent of the map."""
+    relief = torch.linspace(20.0, 20.5, 9480)
+    haze, floaters = torch.full((300,), 100.0), torch.full((20,), 0.5)
+    depth = torch.cat([relief, haze, floaters])
+    alpha = torch.cat([torch.ones(9480), torch.full((300,), 0.01), torch.full((20,), 0.01)])
+    lo, hi = depth_range(depth, alpha)
+    assert 19.5 < lo < 20.0 and 20.5 < hi < 21.0
+    assert 0.5 / (hi - lo) > 0.4, "the object spans a good part of the map"
+    out = depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))
+    assert float((out[0] - out[9479]).abs().max()) > 0.3, "near and far relief differ"
+
+
+def test_a_flat_wall_does_not_stretch_its_jitter_over_the_map():
+    """A wall's own splat jitter is not structure. The range is at least 5% of
+    the median depth wide, so 0.1% of jitter stays near the middle colour
+    instead of running from one end of the map to the other."""
+    g = torch.Generator().manual_seed(0)
+    depth = 3.0 + 0.003 * (torch.rand(64, 64, generator=g) * 2.0 - 1.0)
+    alpha = torch.ones_like(depth)
+    lo, hi = depth_range(depth, alpha)
+    assert hi - lo == pytest.approx(0.05 * 3.0, rel=1e-3)
+    assert lo < float(depth.min()) and hi > float(depth.max())
+    out = depth_image(depth, alpha, (1.0, 1.0, 1.0))
+    assert float((out - turbo(torch.tensor(0.5))).abs().max()) < 0.08
+
+
+def test_the_sh_slider_clamps_to_the_files_degree():
+    """The slider runs 0..the file's degree; the trainer's model is degree 3
+    while it is still warming up its bands, so the render clamps as well."""
+    assert sh_degree_for(None, 3) == 3, "default: the file's own"
+    assert [sh_degree_for(d, 3) for d in (0, 1, 2, 3)] == [0, 1, 2, 3]
+    assert sh_degree_for(3, 1) == 1
+    assert sh_degree_for(-1, 3) == 0
+
+
+def _two_clients(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from metal_gauss import viewer as V
+
+    live, a = _fake_live(monkeypatch)
+    b = V._Client(NS(scene=NS(set_background_image=lambda image, **kw: None)))
+    b.pose = a.pose
+    live.clients[2] = b
+    seen = []
+    monkeypatch.setattr(live, "_frame", lambda client, job, pose, samples, batch, look:
+                        (seen.append((client, look)), (16, 16, None))[1])
+    return live, a, b, seen
+
+
+def test_render_mode_is_per_client(monkeypatch):
+    """Like the snap: one browser on depth leaves the other on colour."""
+    live, a, b, seen = _two_clients(monkeypatch)
+    live.set_look(a, Look("depth", 3))
+    live.pump()
+    assert {id(c): look for c, look in seen} == {id(a): Look("depth", 3), id(b): Look()}
+
+
+def test_a_mode_change_redraws_only_that_client(monkeypatch):
+    """Nothing about scheduling changes: a new look is a touch, as a moved
+    camera is, and the other browser's frame is still current."""
+    import time
+
+    live, a, b, seen = _two_clients(monkeypatch)
+    assert live.pump() == 2
+    assert live.pump() == 0, "both settled"
+
+    live.set_look(b, Look("alpha"))
+    t = time.monotonic() + 1.0
+    job = b.scheduler.next_job(t, 0)
+    assert job is not None and not job.preview
+    assert a.scheduler.next_job(t, 0) is None
+    b.scheduler.done(job, 0.01)
+
+    live.set_look(b, Look("alpha"))          # the same look again is no change
+    assert b.scheduler.next_job(t + 1.0, 0) is None
+
+
+def _lens_live(monkeypatch):
+    """A LiveView whose real _frame refines a 32x32 lens frame."""
+    from types import SimpleNamespace as NS
+
+    from metal_gauss import viewer as V
+
+    live, client = _fake_live(monkeypatch)
+    monkeypatch.undo()                       # the real _frame
+    live.max_resolution, live.auto_focus = NS(value=32), NS(value=True)
+    live.aperture, live.focus = NS(value=0.05), NS(value=1.0)
+    return live, client, V
+
+
+def test_a_defocused_depth_frame_averages_depth_before_colouring_it(monkeypatch):
+    """Lens samples are averaged as depth and coverage, then coloured once.
+
+    Averaging coloured frames would mix two percentile ranges: here one sample
+    has the left half near and the other has it far, so their mean depth is
+    flat and the frame one colour, where averaged colours would be a blend of
+    both ends of the map.
+    """
+    live, client, V = _lens_live(monkeypatch)
+
+    def planes(depth_left, depth_right):
+        d = torch.cat([torch.full((32, 16), depth_left), torch.full((32, 16), depth_right)], 1)
+        return torch.stack([d, torch.ones(32, 32)], dim=-1)
+
+    samples = iter([planes(1.0, 2.0), planes(3.0, 2.0)])
+    monkeypatch.setattr(V, "render_planes", lambda *a, **kw: next(samples))
+    W, H, image = live._frame(client, V.Job(1.0, (0, 2), False, 0), client.pose, 2,
+                              None, Look("depth"))
+    flat = (turbo(torch.tensor(0.5)) * 255.0).round().to(torch.uint8)
+    assert (W, H) == (32, 32)
+    assert (torch.from_numpy(image) == flat).all()
+
+
+def test_a_defocused_alpha_frame_is_the_mean_coverage(monkeypatch):
+    live, client, V = _lens_live(monkeypatch)
+    samples = iter([torch.zeros(32, 32, 1), torch.ones(32, 32, 1)])
+    monkeypatch.setattr(V, "render_planes", lambda *a, **kw: next(samples))
+    _, _, image = live._frame(client, V.Job(1.0, (0, 2), False, 0), client.pose, 2,
+                              None, Look("alpha"))
+    assert (image == 128).all()
+
+
+def test_alpha_is_grey_whatever_the_background():
+    """A measurement, not a picture: the background does not enter it."""
+    from metal_gauss.viewer import planes_to_image
+
+    planes = torch.tensor([[[0.0], [0.25], [1.0]]])
+    for bg in ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0), (0.2, 0.4, 0.6)):
+        assert torch.equal(planes_to_image(planes, "alpha", bg), planes.expand(1, 3, 3))
+
+
+def _snapped(monkeypatch):
+    """A TrainingView whose one client is snapped to a 64x48 camera, drawn into
+    a square window; render_planes records the look and returns `fill` planes."""
+    from types import SimpleNamespace as NS
+
+    from metal_gauss import viewer as V
+
+    live, client = _fake_live(monkeypatch, "TrainingView")
+    monkeypatch.undo()                       # the real _frame
+    live.max_resolution, live.show_photo = NS(value=64), NS(value=False)
+    live._fill = (255, 255, 255)
+    view = NS(image=torch.zeros(48, 64, 3, dtype=torch.uint8), viewmat=torch.eye(4),
+              K=intrinsics(64, 48, 50.0), name="r_0")
+    client.snap = V._Snap("train", 0, view, (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    looks = []
+
+    def planes(batch, vm, K, W, H, background, far, look):
+        looks.append(look)
+        if look.mode == "alpha":
+            return torch.ones(H, W, 1)
+        return torch.stack([torch.full((H, W), 2.0), torch.ones(H, W)], dim=-1)
+
+    monkeypatch.setattr(V, "render_planes", planes)
+
+    def frame(look):
+        return live._frame(client, V.Job(1.0, None, True, 0), client.pose, 0, None, look)
+    return frame, looks
+
+
+def test_a_snapped_camera_shows_the_clients_mode_too(monkeypatch):
+    """The trainer's snapped view draws its own camera; the mode still applies."""
+    frame, looks = _snapped(monkeypatch)
+    W, H, image = frame(Look("depth"))
+    assert looks == [Look("depth")]
+    assert (W, H) == (64, 64), "the 64x48 view letterboxed into a square window"
+    flat = (turbo(torch.tensor(0.5)) * 255.0).round().to(torch.uint8)
+    assert (torch.from_numpy(image[32]) == flat).all()
+    assert (image[0] == 255).all()
+
+
+def test_alpha_mode_letterboxes_with_black(monkeypatch):
+    """Bars in the white background would read as full coverage around the view."""
+    frame, _ = _snapped(monkeypatch)
+    _, _, image = frame(Look("alpha"))
+    assert (image[32] == 255).all(), "the view, fully covered"
+    assert (image[0] == 0).all() and (image[-1] == 0).all(), "the bars, nothing"
+
+
+class _FakeFolder:
+    open = False
+
+    def __enter__(self):
+        self.open = True
+
+    def __exit__(self, *exc):
+        self.open = False
+
+
+class _FakeControl:
+    def __init__(self, folder, **kw):
+        self.kw = kw
+        self.value = kw.get("initial_value")
+        self.disabled = kw.get("disabled", False)
+        self.in_folder = folder.open
+        self._callbacks = []
+
+    def on_update(self, cb):
+        self._callbacks.append(cb)
+        return cb
+
+    def set(self, value):
+        """What a browser does: a new value, then the update callbacks."""
+        self.value = value
+        for cb in self._callbacks:
+            cb(None)
+
+
+class _FakeGui:
+    """Records the controls created through it, as viser's GUI api would add them."""
+
+    def __init__(self, folder):
+        self.folder, self.controls = folder, {}
+
+    def add_dropdown(self, label, options, **kw):
+        self.controls[label] = _FakeControl(self.folder, options=tuple(options), **kw)
+        return self.controls[label]
+
+    def add_slider(self, label, **kw):
+        self.controls[label] = _FakeControl(self.folder, **kw)
+        return self.controls[label]
+
+
+def _look_controls(monkeypatch, degree):
+    from types import SimpleNamespace as NS
+
+    live, a, b, _ = _two_clients(monkeypatch)
+    folder = _FakeFolder()
+    live.render_folder, live.max_resolution, live.sh_degree = folder, NS(order=10.0), degree
+    live.server = NS(gui=_FakeGui(folder))
+    for client in (a, b):
+        client.handle.gui = _FakeGui(folder)
+        live._add_look_controls(client)
+    return live, a, b
+
+
+def test_each_browser_gets_its_own_mode_and_sh_controls(monkeypatch):
+    """Through the browser's own GUI, inside the Render folder, above Max
+    resolution: viser copies a server-wide control's value to every tab."""
+    live, a, b = _look_controls(monkeypatch, 1)
+    assert live.server.gui.controls == {}
+    mode, sh = a.handle.gui.controls["Mode"], a.handle.gui.controls["SH degree"]
+    assert mode.in_folder and sh.in_folder
+    assert mode.kw["order"] < sh.kw["order"] < live.max_resolution.order
+    assert mode.kw["options"] == ("colour", "depth", "alpha") and mode.value == "colour"
+    assert (sh.kw["min"], sh.kw["max"], sh.kw["step"], sh.value) == (0, 1, 1, 1)
+    assert not sh.disabled
+
+    sh.set(0)
+    assert (a.look, b.look) == (Look("colour", 0), Look())
+    mode.set("depth")
+    assert (a.look, b.look) == (Look("depth", 0), Look())
+    assert sh.disabled, "SH changes nothing in depth or alpha"
+    mode.set("colour")
+    assert not sh.disabled
+    assert not b.handle.gui.controls["SH degree"].disabled
+
+
+def test_a_degree_0_file_gets_no_sh_slider(monkeypatch):
+    """Nothing to choose between, so nothing to show."""
+    _, a, _ = _look_controls(monkeypatch, 0)
+    assert set(a.handle.gui.controls) == {"Mode"}
+    a.handle.gui.controls["Mode"].set("alpha")
+    assert a.look == Look("alpha")
+
+
+def test_the_slider_stops_at_the_degree_of_the_file_opened(monkeypatch):
+    """main() hands the file's degree to the viewer; nothing assumes 3."""
+    from metal_gauss import viewer as V
+    from metal_gauss.io import Splats
+
+    made = {}
+
+    class Recorder:
+        def __init__(self, viser, source, **kw):
+            made.update(kw)
+
+        def serve_forever(self):
+            pass
+
+    g = torch.Generator().manual_seed(0)
+    n = 64
+    sp = Splats(torch.randn(n, 3, generator=g),
+                torch.nn.functional.normalize(torch.randn(n, 4, generator=g), dim=1),
+                torch.rand(n, 3, generator=g) * 0.1, torch.rand(n, generator=g),
+                torch.zeros(n, 4, 3), 1)
+    monkeypatch.setattr(V, "import_viser", lambda: None)
+    monkeypatch.setattr(V.torch.backends.mps, "is_available", lambda: True)
+    monkeypatch.setattr(V, "load_splats", lambda path, device: sp)
+    monkeypatch.setattr(V, "LiveView", Recorder)
+    assert V.main(["scene.ply"]) == 0
+    assert made["sh_degree"] == 1
+
+
 # ---------------------------------------------------------------- pixels
+
+def _tiny_scene(seed: int, n: int, device: str):
+    from metal_gauss.io import Splats
+
+    g = torch.Generator().manual_seed(seed)
+    means = torch.randn(n, 3, generator=g) * 0.4 + torch.tensor([0.0, 0.0, 3.0])
+    quats = torch.nn.functional.normalize(torch.randn(n, 4, generator=g), dim=1)
+    return Splats(means, quats, torch.rand(n, 3, generator=g) * 0.05 + 0.01,
+                  torch.rand(n, generator=g) * 0.8 + 0.1,
+                  torch.randn(n, 16, 3, generator=g) * 0.3, 3).to(device)
+
+
+@mps
+def test_the_depth_composite_matches_the_torch_reference():
+    """Splat colour replaced by camera-space z, composited by the Metal
+    kernel, against the float64 torch rasteriser with z computed here."""
+    from metal_gauss import torch_ref
+    from metal_gauss.render_path import camera_path
+    from metal_gauss.viewer import SplatBatch, depth_planes
+
+    sp = _tiny_scene(5, 300, "mps")
+    W, H = 64, 48
+    vm = camera_path(torch.zeros(3), torch.tensor([0.0, 0.0, 3.0]), 8, 10.0, "orbit")[3]
+    K = intrinsics(W, H, 50.0)
+    ours = depth_planes(SplatBatch.from_splats(sp), vm, K, W, H, far=100.0).cpu()
+
+    cpu = sp.to("cpu")
+    means = cpu.means.double()
+    z = (means @ vm[:3, :3].double().T + vm[:3, 3].double())[:, 2]
+    total, alpha, _ = torch_ref.render(
+        means, cpu.quats.double(), cpu.scales.double(), cpu.opacities.double(), None,
+        K.double(), vm.double(), W, H, colors=z[:, None].expand(-1, 3), background=None)
+
+    assert float(alpha.max()) > 0.9 and float((alpha > 0.5).float().mean()) > 0.1
+    # Measured: alpha within 1.5e-6, the sum within 4e-6, the mean within 4e-7.
+    assert torch.allclose(ours[..., 1].double(), alpha, atol=1e-4)
+    assert torch.allclose(ours[..., 0].double(), total[..., 0], atol=1e-4 * float(z.max()))
+    solid = alpha > 0.5
+    mean_ours = ours[..., 0].double()[solid] / ours[..., 1].double()[solid]
+    mean_ref = total[..., 0][solid] / alpha[solid]
+    assert torch.allclose(mean_ours, mean_ref, rtol=1e-4)
+
+
+@mps
+def test_a_layer_of_splats_at_one_depth_reads_that_depth_everywhere():
+    """Whatever the coverage, a pixel made only of splats at z = 2.5 is at 2.5."""
+    from metal_gauss.io import Splats
+    from metal_gauss.viewer import SplatBatch, depth_planes
+
+    g = torch.Generator().manual_seed(9)
+    n = 400
+    means = torch.cat([torch.rand(n, 2, generator=g) * 3.2 - 1.6, torch.full((n, 1), 2.5)], 1)
+    flat = torch.tensor([1.0, 0.0, 0.0, 0.0]).expand(n, 4).contiguous()
+    scales = torch.cat([torch.rand(n, 2, generator=g) * 0.05 + 0.02, torch.full((n, 1), 1e-4)], 1)
+    sp = Splats(means, flat, scales, torch.rand(n, generator=g) * 0.9 + 0.05,
+                torch.zeros(n, 16, 3), 3).to("mps")
+    W = H = 64
+    out = depth_planes(SplatBatch.from_splats(sp), torch.eye(4), intrinsics(W, H, 60.0),
+                       W, H, far=100.0).cpu()
+    covered = out[..., 1] > 1e-3
+    assert float(covered.float().mean()) > 0.5
+    assert torch.allclose(out[..., 0][covered] / out[..., 1][covered],
+                          torch.tensor(2.5), rtol=1e-5)
+
+
+@mps
+def test_colour_mode_is_the_plain_render_and_alpha_mode_its_alpha():
+    """The default look changes nothing; the SH slider is render()'s own
+    sh_degree; alpha is the alpha render() returns next to the colour."""
+    from metal_gauss.api import render
+    from metal_gauss.render_path import camera_path
+    from metal_gauss.viewer import SplatBatch, render_planes, render_view
+
+    sp = _tiny_scene(2, 2000, "mps")
+    batch = SplatBatch.from_splats(sp)
+    W = H = 64
+    vm = camera_path(torch.zeros(3), torch.tensor([0.0, 0.0, 3.0]), 8, 10.0, "orbit")[1]
+    K = intrinsics(W, H, 50.0)
+    bg = (1.0, 1.0, 1.0)
+
+    assert torch.equal(render_planes(batch, vm, K, W, H, bg, 100.0, Look()),
+                       render_view(batch, vm, K, W, H, bg, 100.0))
+    rgb0, alpha, _ = render(sp.means, sp.quats, sp.scales, sp.opacities, sp.sh, K, vm, W, H,
+                            sh_degree=0, backend="metal", background=bg)
+    _, alpha3, _ = render(sp.means, sp.quats, sp.scales, sp.opacities, sp.sh, K, vm, W, H,
+                          sh_degree=3, backend="metal", background=bg)
+    assert torch.equal(alpha, alpha3), "coverage does not depend on the SH degree"
+    dc = render_planes(batch, vm, K, W, H, bg, 100.0, Look("colour", 0))
+    assert torch.equal(dc, rgb0.clamp(0.0, 1.0))
+    assert not torch.equal(dc, render_view(batch, vm, K, W, H, bg, 100.0))
+    assert torch.equal(render_planes(batch, vm, K, W, H, bg, 100.0, Look("alpha", 3)),
+                       alpha[..., None])
+
 
 @mps
 def test_the_viewer_renders_exactly_what_metal_gauss_render_does():
