@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import math
+import os
 import platform
+import random
 import subprocess
 import time
 from pathlib import Path
@@ -358,6 +361,133 @@ def render_view(p: dict, v, active: int, sh_deg: int = 3,
         background=background, antialias=antialias, absgrad_out=absgrad_out)
 
 
+# ---------------------------------------------------------------- checkpoints
+
+CHECKPOINT_FORMAT = "metal-gauss-checkpoint"
+CHECKPOINT_VERSION = 1
+
+# Flags that change what a run writes or shows, never what it computes: a
+# resume may change these. Every other flag must match, so a knob added later
+# is compared by default rather than waved through.
+RESUME_MAY_DIFFER = frozenset({
+    "out", "report", "export", "export_every", "eval_every",
+    "viewer", "viewer_host", "viewer_port", "viewer_budget",
+    "checkpoint", "checkpoint_every", "resume",
+})
+_PATH_FLAGS = ("blender", "colmap", "images", "init_ply")
+
+
+def resume_config(args) -> dict:
+    """The settings a checkpoint can only be continued under, as main() resolved them.
+
+    Resolved, not as typed: an unset --budget is compared by the value it
+    resolved to and --steps-scaler by the schedule it produced, so a default
+    that resolves differently in a later version is caught as well. Paths are
+    absolute, so a resume from another directory still names the same scene.
+    """
+    cfg = {k: v for k, v in sorted(vars(args).items()) if k not in RESUME_MAY_DIFFER}
+    for k in _PATH_FLAGS:
+        if cfg.get(k):
+            cfg[k] = str(Path(cfg[k]).expanduser().resolve())
+    return cfg
+
+
+def resume_mismatches(saved: dict, now: dict) -> list[str]:
+    """Every setting on which this run and the checkpoint's disagree, one line each."""
+    missing = "(not set)"
+    return [f"{k}: checkpoint {saved.get(k, missing)!r}, this run {now.get(k, missing)!r}"
+            for k in sorted(set(saved) | set(now))
+            if saved.get(k, missing) != now.get(k, missing)]
+
+
+def optimizer_state(opt) -> dict:
+    """Everything an optimiser needs to take its next step as if never stopped.
+
+    state_dict() holds the moments and step counts of FusedAdam, torch's Adam
+    and SelectiveAdam alike (they share torch's state layout, see
+    fused_adam.py). SelectiveAdam's global step count is an attribute, not
+    state, and its bias correction reads it, so it is carried separately.
+    """
+    return {"state_dict": opt.state_dict(), "global_step": getattr(opt, "_t", None)}
+
+
+def restore_optimizer(opt, saved: dict) -> None:
+    opt.load_state_dict(saved["state_dict"])
+    if saved["global_step"] is not None:
+        opt._t = saved["global_step"]
+    if hasattr(opt, "groups"):
+        # SelectiveAdam's compatibility alias; load_state_dict replaced the list
+        opt.groups = opt.param_groups
+
+
+def rng_state() -> dict:
+    """Every random stream a run could draw from: torch CPU and MPS, numpy's, Python's.
+
+    The trainer draws from MPS (relocation, growth, exploration noise) and from
+    its own numpy Generator (the view order, saved with the rest of the
+    schedule). The global numpy and Python streams are saved too, so a draw
+    added later cannot silently break resume.
+    """
+    kind, keys, pos, has_gauss, cached = np.random.get_state()
+    st = {"torch": torch.get_rng_state(), "python": random.getstate(),
+          "numpy": (kind, keys.tolist(), pos, has_gauss, cached)}
+    if torch.backends.mps.is_available():
+        st["mps"] = torch.mps.get_rng_state()
+    return st
+
+
+def restore_rng(st: dict) -> None:
+    torch.set_rng_state(st["torch"])
+    random.setstate(st["python"])
+    kind, keys, pos, has_gauss, cached = st["numpy"]
+    np.random.set_state((kind, np.asarray(keys, dtype=np.uint32), pos, has_gauss, cached))
+    if "mps" in st:
+        torch.mps.set_rng_state(st["mps"])
+
+
+def _cpu(x):
+    if torch.is_tensor(x):
+        return x.detach().cpu()
+    if isinstance(x, dict):
+        return {k: _cpu(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return type(x)(_cpu(v) for v in x)
+    return x
+
+
+def write_checkpoint(path, ck: dict) -> None:
+    """Write `ck` to `path` whole, or leave what was there.
+
+    Through a temporary file and a rename: a run killed mid-write, which is
+    when a checkpoint is wanted most, must not replace the last good one with a
+    truncated one.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".partial")
+    try:
+        torch.save(_cpu(ck), tmp)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_checkpoint(path) -> dict:
+    """A checkpoint written by write_checkpoint, its tensors on the CPU.
+
+    weights_only: a checkpoint is only tensors and plain values, so loading one
+    never runs code from the file. mmap: main() reads the config to check a
+    resume before the scene loads, and should not read every tensor to do it.
+    """
+    ck = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    if not isinstance(ck, dict) or ck.get("format") != CHECKPOINT_FORMAT:
+        raise ValueError(f"{path}: not a metal-gauss checkpoint (--checkpoint writes those)")
+    if ck.get("version") != CHECKPOINT_VERSION:
+        raise ValueError(f"{path}: checkpoint version {ck.get('version')}, "
+                         f"this trainer reads version {CHECKPOINT_VERSION}")
+    return ck
+
+
 # ---------------------------------------------------------------- training
 
 def train(args) -> dict:
@@ -378,6 +508,17 @@ def train(args) -> dict:
     torch.manual_seed(args.seed)
     if hasattr(torch.mps, "manual_seed"):
         torch.mps.manual_seed(args.seed)
+    # Before anything below changes args (start_active, for an init run), so it
+    # compares equal to what main() checks a resume against.
+    config = resume_config(args)
+    ck, resume = None, None
+    if getattr(args, "resume", None):
+        ck = read_checkpoint(args.resume)
+        # The build that trained the first part, and that part's own resume if
+        # it was one: a chain of resumes stays attributable end to end.
+        resume = {"path": str(Path(args.resume).resolve()), "sha256": sha256_of(args.resume),
+                  "step": ck["step"], "wall_s": ck["wall_s"], "build": ck["build"],
+                  "resumed": ck["resume"]}
     if args.blender:
         from metal_gauss.blender import load_blender
         scene = load_blender(args.blender, args.max_resolution)
@@ -402,12 +543,16 @@ def train(args) -> dict:
     # 10k steps, 21% less wall time. So it is on by default, with those
     # settings; see bench/results/NEGATIVE_RESULTS.md.
     init = {"source": "scene"}
-    sh_floor = 0
-    if getattr(args, "init_ply", None):
+    if ck is not None:
+        # Everything that is not derived from the step comes from the
+        # checkpoint, which already holds the split SH layout.
+        init = ck["init"]
+        p = {k: v.to(device).requires_grad_(True) for k, v in ck["params"].items()}
+        print(f"resuming {args.resume} after step {ck['step']:,} of {args.steps:,}")
+    elif getattr(args, "init_ply", None):
         # A new run that starts from the file: fresh optimiser, every schedule
         # from step 0. Only the parameters come from the file.
         p, init = init_params_from_file(args.init_ply, args.budget, device)
-        sh_floor = init["sh_degree_learnt"]
         fit = (f"kept the {init['kept']:,} most opaque" if init["dropped"]
                else f"{init['padded']:,} dead rows of capacity" if init["padded"]
                else "exactly the budget")
@@ -418,12 +563,15 @@ def train(args) -> dict:
         if args.filter_3d:
             print("  --filter-3d: a file exported under --filter-3d has it baked in, "
                   "and is now filtered twice")
+    else:
+        p = init_params(scene, args.budget, device)
+    sh_floor = 0
+    if init["source"] == "file":
+        sh_floor = init["sh_degree_learnt"]
         if args.grow:
             # The capacity ramp starts where the file is, not at a count chosen
             # for a random init; set on args so the report and ETA see it.
             args.start_active = init["kept"]
-    else:
-        p = init_params(scene, args.budget, device)
     # Position LR is relative to scene scale, and SH bands 1+ train 20x colder
     # than DC: with ~160 views, hot high-band SH memorises per-view shading and
     # costs held-out PSNR. Both conventions come from Inria 3DGS / Brush.
@@ -431,10 +579,13 @@ def train(args) -> dict:
     lr_means0 = args.lr_means * extent if args.lr_scene_scaled else args.lr_means
     print(f"scene extent {extent:.2f}, initial means lr {lr_means0:.2e}")
 
-    p = split_sh(p)
+    if ck is None:
+        p = split_sh(p)
     appearance = None
     if args.appearance != "off":
         appearance = AppearanceModel(len(scene.train), args.appearance, device)
+        if ck is not None:
+            appearance.load_state_dict(ck["appearance"])
     opt = make_optimizer(p, lr_means0, lr_opac=args.lr_opac,
                          sh_lr_div=args.sh_lr_div,
                          selective=args.selective_adam,
@@ -442,6 +593,8 @@ def train(args) -> dict:
                          selective_steps=args.selective_adam_steps,
                          fused=args.fused_adam,
                          appearance=appearance, lr_appearance=args.lr_appearance)
+    if ck is not None:
+        restore_optimizer(opt, ck["optimizer"])
     if appearance is not None:
         print(f"appearance correction: {args.appearance} "
               f"({sum(x.numel() for x in appearance.parameters())} params "
@@ -451,6 +604,10 @@ def train(args) -> dict:
     rng = np.random.default_rng(0)
     order = rng.permutation(len(scene.train))
     oi = 0
+    if ck is not None:
+        rng.bit_generator.state = ck["views"]["rng"]
+        order = ck["views"]["order"].numpy()
+        oi = ck["views"]["next"]
 
     live = None
     if args.viewer:
@@ -464,12 +621,18 @@ def train(args) -> dict:
             budget=args.viewer_budget)
 
     clock = TrainClock()
-    log = []
+    log = list(ck["log"]) if ck is not None else []
+    start = ck["step"] if ck is not None else 0
+    # Wall-clock is the result's whole cost: what the checkpointed part took,
+    # plus this process. The time between the two processes is not in it.
+    wall_before = ck["wall_s"] if ck is not None else 0.0
 
     # Capacity ramp: start small (cheap early steps) and grow to the cap by
     # grow_until. This is ADC's curriculum without ADC's bookkeeping -- and it
     # is a speed lever as much as a quality one.
     active = min(args.start_active, args.budget) if args.grow else args.budget
+    if ck is not None:
+        active = ck["active"]
     grow_until = int(args.grow_until_frac * args.steps)
     lr_decay = (args.lr_means_end / max(args.lr_means, 1e-12)) ** (1.0 / args.steps)
     relocate_until = int(args.relocate_until_frac * args.steps)
@@ -482,16 +645,42 @@ def train(args) -> dict:
     use_absgrad = args.densify_weight == "absgrad"
     filter_3d = None
     f3d_every = args.filter_3d_every or args.relocate_every
-    if args.filter_3d:
+    if args.filter_3d and ck is None:
         filter_3d = compute_3d_filter(p["means"], scene.train)
     grad_sum = torch.zeros(args.budget, device=device)
     grad_hits = torch.zeros(args.budget, device=device)
+    if ck is not None:
+        # The filter is refreshed every f3d_every steps and the accumulators
+        # cleared every relocate_every, so at a step between those events both
+        # hold state that recomputing would lose.
+        if ck["filter_3d"] is not None:
+            filter_3d = ck["filter_3d"].to(device)
+        grad_sum = ck["grad_sum"].to(device)
+        grad_hits = ck["grad_hits"].to(device)
+
+    build = _build()
+
+    def checkpoint(path, step: int) -> None:
+        write_checkpoint(path, {
+            "format": CHECKPOINT_FORMAT, "version": CHECKPOINT_VERSION, "step": step,
+            "config": config, "init": init,
+            "params": {k: v.detach() for k, v in p.items()},
+            "optimizer": optimizer_state(opt),
+            "appearance": appearance.state_dict() if appearance is not None else None,
+            "active": active, "filter_3d": filter_3d,
+            "grad_sum": grad_sum, "grad_hits": grad_hits,
+            "views": {"rng": rng.bit_generator.state, "order": torch.as_tensor(order),
+                      "next": oi},
+            "rng": rng_state(),
+            "log": log, "wall_s": wall_before + clock.elapsed(),
+            "build": build, "resume": resume,
+        })
 
     step_times: list[float] = []
     eval_s = 0.0
-    sh_deg = sh_degree_at(0, args.sh_warmup, sh_floor)
+    sh_deg = sh_degree_at(start, args.sh_warmup, sh_floor)
     eval0_s = 0.0           # in wall_s like every eval, but not in the ms/step shown
-    if init["source"] == "file":
+    if init["source"] == "file" and ck is None:
         # The file's own score, before any step changes it: what this run is
         # measured against, and the check that it started where the file is.
         t_eval = time.perf_counter()
@@ -505,7 +694,11 @@ def train(args) -> dict:
         log.append({"step": 0, "psnr": psnr, "wall_s": round(clock.elapsed(), 1),
                     "active": active})
         eval0_s = time.perf_counter() - t_eval
-    for step in range(1, args.steps + 1):
+    if ck is not None:
+        # Last, so nothing between here and the first step draws from them.
+        restore_rng(ck["rng"])
+        del ck
+    for step in range(start + 1, args.steps + 1):
         t_step = time.perf_counter()
         paused_before = clock.paused_s
         if oi >= len(order):
@@ -641,7 +834,7 @@ def train(args) -> dict:
         # logging looks identical to one that is merely slow, and that
         # ambiguity already produced one confidently wrong diagnosis.
         # Long unattended runs should go under `caffeinate -i`.
-        if step > 20:
+        if step > start + 20:
             dt_step = time.perf_counter() - t_step - (clock.paused_s - paused_before)
             step_times.append(dt_step)
             if len(step_times) > 50:
@@ -660,13 +853,14 @@ def train(args) -> dict:
         if step == 100 or step % 500 == 0 and step % args.eval_every != 0:
             dt = clock.elapsed()
             print(f"step {step:>6}  loss {loss.item():.4f}  "
-                  f"({1000 * (dt - eval0_s) / step:.0f} ms/step){_eta_suffix(eta)}", flush=True)
+                  f"({1000 * (dt - eval0_s) / (step - start):.0f} ms/step){_eta_suffix(eta)}",
+                  flush=True)
         if args.export and args.export_every and step % args.export_every == 0:
             # written before the eval so the mtime reflects training time, not
             # training plus a 200-view evaluation
-            ck = Path(args.export).with_suffix(f".step{step:06d}.ply")
+            snap = Path(args.export).with_suffix(f".step{step:06d}.ply")
             export_ply({k: (v[:active] if torch.is_tensor(v) else v)
-                        for k, v in p.items()}, str(ck), filter_3d=filter_3d)
+                        for k, v in p.items()}, str(snap), filter_3d=filter_3d)
 
         if step % args.eval_every == 0 or step == args.steps:
             torch.mps.empty_cache()
@@ -683,13 +877,20 @@ def train(args) -> dict:
                 live.heldout_ready()            # evaluate() just decoded that split
             dt = clock.elapsed()
             print(f"step {step:>6}  loss {loss.item():.4f}  heldout PSNR {psnr:.2f} dB  "
-                  f"{active/1000:.0f}k splats  {dt:.0f}s  "
-                  f"({1000 * (dt - eval0_s) / step:.0f} ms/step)"
+                  f"{active/1000:.0f}k splats  {wall_before + dt:.0f}s  "
+                  f"({1000 * (dt - eval0_s) / (step - start):.0f} ms/step)"
                   f"{_eta_suffix(_eta(step, args, step_times, eval_s))}", flush=True)
-            log.append({"step": step, "psnr": psnr, "wall_s": round(dt, 1),
+            log.append({"step": step, "psnr": psnr, "wall_s": round(wall_before + dt, 1),
                         "active": active})
 
-    wall_s = clock.elapsed()
+        # Last in the step, so a resume starts exactly where step `step` ended.
+        if args.checkpoint and args.checkpoint_every and step % args.checkpoint_every == 0:
+            checkpoint(Path(args.checkpoint).with_suffix(f".step{step:06d}.pt"), step)
+
+    wall_s = wall_before + clock.elapsed()
+    if args.checkpoint:
+        checkpoint(args.checkpoint, args.steps)
+        print(f"checkpoint {args.checkpoint}")
     export, failed = None, None
     if args.export:
         # Before the report, so the report can name the file by its hash: that
@@ -707,7 +908,7 @@ def train(args) -> dict:
             failed = failed or e
     out = _run_report(args, log, wall_s, active,
                       preview_s=live.preview_s if live is not None else 0.0,
-                      paused_s=clock.paused_s, init=init, export=export)
+                      paused_s=clock.paused_s, init=init, export=export, resume=resume)
     for dest in (args.out, getattr(args, "report", None)):
         if dest:
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
@@ -835,8 +1036,31 @@ def _git_checkout_root(source: Path) -> Path | None:
     return None
 
 
+def _build() -> dict:
+    """Which code this is: the installed version, and the commit and dirty state of
+    the checkout that holds this file, if it is one (see _git_checkout_root)."""
+    root = _git_checkout_root(Path(__file__))
+
+    def _git(*a):
+        if root is None:
+            return None
+        try:
+            return subprocess.run(("git",) + a, cwd=root, capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+        except Exception:
+            return None
+
+    try:
+        version = importlib.metadata.version("metal-gauss")
+    except importlib.metadata.PackageNotFoundError:   # uninstalled checkout
+        version = None
+    return {"version": version, "git": _git("rev-parse", "--short", "HEAD"),
+            "dirty": bool(_git("status", "--porcelain"))}
+
+
 def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0,
-                init: dict | None = None, export: dict | None = None):
+                init: dict | None = None, export: dict | None = None,
+                resume: dict | None = None):
     """Everything needed to reproduce this run, recorded by the process that ran it.
 
     Records ALL of vars(args), not a curated subset. Curation is how knobs go
@@ -855,18 +1079,13 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
     --export-every snapshot is overwritten by the next run that writes it,
     and a number trained from a file nobody can identify is unattributable.
     `export` names the run's own --export the same way, so an init block's
-    hash leads back to the run that wrote the file.
+    hash leads back to the run that wrote the file. `resume` does the same
+    for a run continued from a --checkpoint: its path, sha256 and step, the
+    wall-clock and build of the part before it, and that part's own resume.
+    A resumed run's init block is the original run's, carried in the
+    checkpoint.
     """
-    root = _git_checkout_root(Path(__file__))
-
-    def _git(*a):
-        if root is None:
-            return None
-        try:
-            return subprocess.run(("git",) + a, cwd=root, capture_output=True,
-                                  text=True, timeout=5).stdout.strip()
-        except Exception:
-            return None
+    build = _build()
 
     resolved = {k: v for k, v in sorted(vars(args).items())}
     ms = (1000.0 * wall_s / args.steps) if args.steps else None
@@ -875,10 +1094,9 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
         "resolved": resolved,
         "init": init if init is not None else {"source": "scene"},
         "export": export,
+        "resume": resume,
         "env": {
-            "version": running_version(),
-            "git": _git("rev-parse", "--short", "HEAD"),
-            "dirty": bool(_git("status", "--porcelain")),
+            **build,
             "torch": torch.__version__,
             "platform": platform.platform(),
             "machine": platform.machine(),
@@ -1033,6 +1251,18 @@ def main():
                          "convergence comparison: the checkpoint's mtime gives "
                          "its real elapsed time, which beats interpolating from "
                          "the step count when per-step cost is not constant.")
+    ap.add_argument("--checkpoint", default=None, metavar="PATH",
+                    help="write the whole training state here when the run ends, as "
+                         "a .pt: parameters, optimiser moments, schedule position, "
+                         "densification state and random streams. --resume "
+                         "continues from one; a .ply holds the parameters only.")
+    ap.add_argument("--checkpoint-every", type=int, default=0, metavar="N",
+                    help="also write one every N steps, named "
+                         "<checkpoint>.stepNNNNNN.pt. --steps-scaler scales it.")
+    ap.add_argument("--resume", default=None, metavar="PATH",
+                    help="continue the run that wrote this checkpoint, from the step "
+                         "after it. Give the command that run was given: output "
+                         "flags may change, and any other difference is refused.")
     args = ap.parse_args()
     if not args.blender and not (args.colmap and args.images):
         ap.error("need --blender, or --colmap with --images")
@@ -1059,6 +1289,7 @@ def main():
             resolution_schedule=args.resolution_schedule,
             filter_3d_every=args.filter_3d_every,
             export_every=args.export_every,
+            checkpoint_every=args.checkpoint_every,
         )
     except ValueError as e:
         ap.error(str(e))
@@ -1083,6 +1314,26 @@ def main():
         if args.grow and start_active_given and args.start_active != kept:
             print(f"the capacity ramp starts at the file's {kept:,} splats, "
                   f"not --start-active {args.start_active:,}")
+    if args.checkpoint_every and not args.checkpoint:
+        ap.error("--checkpoint-every needs --checkpoint PATH to name the files")
+    if args.resume:
+        # Checked here, against everything main() resolved, before a scene
+        # loads. A resume under other settings would not continue the run: it
+        # would be some third run that starts from the checkpoint's state, and
+        # its numbers would be credited to the settings it did not run under.
+        try:
+            ck = read_checkpoint(args.resume)
+        except Exception as e:
+            ap.error(f"--resume {args.resume}: {e}")
+        bad = resume_mismatches(ck["config"], resume_config(args))
+        if bad:
+            ap.error("--resume: these settings differ from the run that wrote the "
+                     "checkpoint, so this would not continue it:\n  " + "\n  ".join(bad))
+        if ck["step"] >= args.steps:
+            ap.error(f"--resume: the checkpoint is at step {ck['step']}, the end of this "
+                     f"{args.steps}-step run, so there is nothing left to resume. To train "
+                     f"further, start a new run from its export with --init-ply.")
+        del ck
     if args.steps_scaler != 1.0:
         print(f"steps_scaler {args.steps_scaler}: {args.steps} steps, relocate every "
               f"{args.relocate_every}, eval every {args.eval_every}, "

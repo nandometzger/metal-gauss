@@ -27,7 +27,8 @@ def resolve_training_schedule(*, steps: int, steps_scaler: float,
                               relocate_every: int, eval_every: int,
                               sh_warmup: int, resolution_schedule: int | None,
                               filter_3d_every: int,
-                              export_every: int) -> dict[str, int | float]:
+                              export_every: int,
+                              checkpoint_every: int = 0) -> dict[str, int | float]:
     """Resolve the step-dependent training settings in one place.
 
     ``--steps-scaler`` is intended to make a short run a proportional miniature
@@ -36,9 +37,14 @@ def resolve_training_schedule(*, steps: int, steps_scaler: float,
     schedule. Explicit capacity remains an override because it is not a
     step-domain schedule.
 
-    Zero is a meaningful sentinel for ``sh_warmup``, ``filter_3d_every`` and
-    ``export_every``: it disables that feature or requests the corresponding
-    fallback, so those values are not rounded up to one.
+    Zero is a meaningful sentinel for ``sh_warmup``, ``filter_3d_every``,
+    ``export_every`` and ``checkpoint_every``: it disables that feature or
+    requests the corresponding fallback, so those values are not rounded up to
+    one.
+
+    A resumed run resolves exactly as the run that wrote its checkpoint did,
+    and the trainer refuses it otherwise, so nothing here sees a step offset: a
+    resume continues the same schedule rather than starting a shorter one.
     """
     if not math.isfinite(steps_scaler) or steps_scaler <= 0:
         raise ValueError("steps_scaler must be finite and greater than zero")
@@ -70,6 +76,8 @@ def resolve_training_schedule(*, steps: int, steps_scaler: float,
                                          zero_is_disabled=True),
         "export_every": _scale_step(export_every, steps_scaler,
                                      zero_is_disabled=True),
+        "checkpoint_every": _scale_step(checkpoint_every, steps_scaler,
+                                         zero_is_disabled=True),
     }
 
 

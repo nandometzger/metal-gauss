@@ -75,6 +75,7 @@ def _transform_allowed(key: str, want, got, resolved: dict) -> str | None:
         "resolution_schedule",
         "filter_3d_every",
         "export_every",
+        "checkpoint_every",
     }
     if key in step_keys and scaler != 1.0:
         expected = _scale_step(
@@ -84,6 +85,7 @@ def _transform_allowed(key: str, want, got, resolved: dict) -> str | None:
                 "sh_warmup",
                 "filter_3d_every",
                 "export_every",
+                "checkpoint_every",
             },
         )
         if got == expected or str(got) == str(expected):
