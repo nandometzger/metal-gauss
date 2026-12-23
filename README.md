@@ -137,6 +137,41 @@ beat.
 - `bench/runner.py` refuses an init run's report unless the caller passes `allow_init_file=True`:
   it is not a from-scratch number.
 
+### Resume a run
+
+```bash
+metal-gauss-train --blender data/nerf_synthetic/lego --steps 30000 --checkpoint lego.pt --checkpoint-every 5000
+metal-gauss-train --blender data/nerf_synthetic/lego --steps 30000 --checkpoint lego.pt --resume lego.step015000.pt
+```
+
+A `.ply` holds the parameters and nothing else, so a run started from one is a new run. A
+checkpoint holds everything a run needs to carry on: the parameters, Adam's moments and step
+counts, the active count, the densification accumulators, the 3D filter, the view order and every
+random stream. `--checkpoint` writes one when the run ends. `--checkpoint-every N` also writes one
+every N steps, named like the checkpoint with `.stepNNNNNN.pt` in place of its suffix
+(`lego.pt` gives `lego.step005000.pt`). `--resume` continues from the step after it, so the
+learning rate keeps decaying from where it was, and the other schedules carry on too.
+
+- **Same command:** give `--resume` the command the run started with. The output flags may change:
+  `--report`, `--out`, `--export`, `--export-every`, `--eval-every`, `--checkpoint`,
+  `--checkpoint-every` and the viewer's. Any other difference is refused, and the error lists
+  each setting with both values. Settings are compared after `--steps-scaler` and the auto
+  budget have resolved them, so a default that now resolves differently is caught too. To train
+  past `--steps`, start a new run from the export with `--init-ply`.
+- **Not bit for bit:** float atomics in the backward sum gradients in no fixed order, so two
+  straight runs are not bit-identical either, and relocation turns a difference in the last bit
+  into different splats. On lego at 3000 steps, two straight runs ended at 27.79 and 27.91 dB,
+  0.12 apart. Two resumes of the first, from its step-1500 checkpoint, ended at 27.88 and 27.77:
+  0.09 and 0.01 from the run they continued, and 0.11 from each other. One measurement at 3000
+  steps; the 0.19 dB noise floor under Caveats is the 7k-step protocol's.
+- **Size:** about three times the `.ply`, since Adam keeps two moments per parameter. 72 MB at
+  100k splats.
+- **Report:** the `resume` block holds the checkpoint's path, sha256 and step, and the commit,
+  torch and machine of the part before it. `wall_s` counts both parts, and a resumed run keeps
+  the original run's `init` block. The `checkpoint` block names the final checkpoint by its hash.
+- `bench/runner.py` refuses a resumed run's report outright: its wall-clock spans two processes,
+  and no harness timed the first.
+
 ## 🎥 Render
 
 ```bash
