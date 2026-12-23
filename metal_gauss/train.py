@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.metadata
 import json
 import math
 import os
@@ -1059,9 +1058,10 @@ def _git_checkout_root(source: Path) -> Path | None:
 
 
 def _env() -> dict:
-    """Which code ran, and on what: the installed version, the commit and dirty
-    state of the checkout that holds this file if it is one (see
-    _git_checkout_root), torch, and the machine. torch is here because it changes
+    """Which code ran, and on what: the running version (version.running_version,
+    not the installed distribution's), the commit and dirty state of the
+    checkout that holds this file if it is one (see _git_checkout_root),
+    torch, and the machine. torch is here because it changes
     numerics, so a resume that crossed a torch upgrade says so."""
     root = _git_checkout_root(Path(__file__))
 
@@ -1074,11 +1074,7 @@ def _env() -> dict:
         except Exception:
             return None
 
-    try:
-        version = importlib.metadata.version("metal-gauss")
-    except importlib.metadata.PackageNotFoundError:   # uninstalled checkout
-        version = None
-    return {"version": version, "git": _git("rev-parse", "--short", "HEAD"),
+    return {"version": running_version(), "git": _git("rev-parse", "--short", "HEAD"),
             "dirty": bool(_git("status", "--porcelain")),
             "torch": str(torch.__version__), "platform": platform.platform(),
             "machine": platform.machine()}

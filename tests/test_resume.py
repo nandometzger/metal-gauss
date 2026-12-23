@@ -415,3 +415,21 @@ def test_a_failed_final_checkpoint_still_writes_the_report_and_the_export(tmp_pa
                                  "error": "OSError: No space left on device"}
     assert rep["export"]["sha256"] == hashlib.sha256((tmp_path / "a.ply").read_bytes()).hexdigest()
     assert rep["final_psnr"] is not None
+
+
+@mps
+def test_a_checkpoint_records_the_version_of_the_code_that_ran(tmp_path, monkeypatch):
+    """Not the installed distribution's: a checkout on PYTHONPATH can be newer (#57)."""
+    import metal_gauss.train as train_mod
+    from metal_gauss.train import read_checkpoint
+
+    monkeypatch.setattr(train_mod, "running_version", lambda: "0.0.0+running")
+    scene = _write_scene(tmp_path / "mini")
+    monkeypatch.setattr(sys, "argv", ["metal-gauss-train", "--blender", str(scene),
+                                      "--max-resolution", "32", "--steps", "5",
+                                      "--budget", "2000", "--start-active", "1000",
+                                      "--checkpoint", str(tmp_path / "c.pt"),
+                                      "--report", str(tmp_path / "c.json")])
+    train_mod.main()
+    assert read_checkpoint(tmp_path / "c.pt")["env"]["version"] == "0.0.0+running"
+    assert json.loads((tmp_path / "c.json").read_text())["env"]["version"] == "0.0.0+running"
