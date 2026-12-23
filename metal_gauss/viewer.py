@@ -474,14 +474,178 @@ class CropBox:
         return (local.abs() <= half).all(dim=1)
 
 
+def sh_degree_for(requested: int | None, available: int) -> int:
+    """The SH degree to draw: what the slider asks for, within what the splats have.
+
+    None is the splats' own degree. The slider already stops at the file's
+    degree; the trainer's model has fewer bands active while it warms them up,
+    so the render clamps as well.
+    """
+    if requested is None:
+        return available
+    return max(0, min(int(requested), available))
+
+
+def _draw(batch: SplatBatch, viewmat: torch.Tensor, K: torch.Tensor, W: int, H: int,
+          background, far: float, sh_degree: int | None = None):
+    return render(batch.means, batch.quats, batch.scales, batch.opacities, batch.sh,
+                  K, viewmat, W, H, sh_degree=sh_degree_for(sh_degree, batch.sh_degree),
+                  backend="metal", background=background, far=far, sh_rest=batch.sh_rest,
+                  antialias=batch.antialias)
+
+
 def render_view(batch: SplatBatch, viewmat: torch.Tensor, K: torch.Tensor, W: int, H: int,
-                background, far: float) -> torch.Tensor:
-    """One (H,W,3) frame in [0,1] on the GPU, as `render_frames` draws it."""
-    rgb, _, _ = render(batch.means, batch.quats, batch.scales, batch.opacities, batch.sh,
-                       K, viewmat, W, H, sh_degree=batch.sh_degree, backend="metal",
-                       background=background, far=far, sh_rest=batch.sh_rest,
-                       antialias=batch.antialias)
+                background, far: float, sh_degree: int | None = None) -> torch.Tensor:
+    """One (H,W,3) frame in [0,1] on the GPU, as `render_frames` draws it.
+
+    `sh_degree` below the batch's own leaves the higher bands out; None draws
+    all of them.
+    """
+    rgb, _, _ = _draw(batch, viewmat, K, W, H, background, far, sh_degree)
     return rgb.detach().clamp(0.0, 1.0)
+
+
+# --------------------------------------------------------------- render modes
+
+RENDER_MODES = ("colour", "depth", "alpha")
+
+
+@dataclasses.dataclass(frozen=True)
+class Look:
+    """What one browser's frames show: colour, depth or alpha, and the SH
+    degree colour is drawn at (None: the file's own). Per client, like the
+    snap, and replaced whole, so the render thread reads it in one piece."""
+    mode: str = "colour"
+    sh_degree: int | None = None
+
+
+# Google's Turbo colormap (Anton Mikhailov, 2019, Apache-2.0): every fifth of
+# its 256 entries, which are the ones matplotlib ships as "turbo". Interpolated
+# linearly, this stays within 0.66/255 of the full table, under one 8-bit level.
+_TURBO = (
+    (0.18995, 0.07176, 0.23217), (0.21291, 0.12947, 0.37314), (0.23236, 0.18603, 0.50004),
+    (0.24830, 0.24143, 0.61286), (0.26074, 0.29568, 0.71162), (0.26967, 0.34878, 0.79631),
+    (0.27509, 0.40072, 0.86692), (0.27701, 0.45152, 0.92347), (0.27543, 0.50115, 0.96594),
+    (0.26878, 0.54995, 0.99303), (0.24946, 0.59943, 0.99835), (0.22039, 0.64901, 0.98436),
+    (0.18625, 0.69775, 0.95498), (0.15173, 0.74472, 0.91416), (0.12151, 0.78896, 0.86581),
+    (0.10026, 0.82955, 0.81389), (0.09267, 0.86554, 0.76230), (0.10342, 0.89600, 0.71500),
+    (0.13526, 0.92197, 0.66556), (0.18491, 0.94484, 0.60713), (0.24797, 0.96423, 0.54303),
+    (0.32006, 0.97974, 0.47654), (0.39678, 0.99098, 0.41098), (0.47375, 0.99755, 0.34963),
+    (0.54658, 0.99907, 0.29581), (0.61088, 0.99514, 0.25280), (0.66428, 0.98524, 0.22370),
+    (0.71577, 0.96875, 0.20815), (0.76608, 0.94627, 0.20311), (0.81410, 0.91861, 0.20552),
+    (0.85868, 0.88655, 0.21230), (0.89870, 0.85087, 0.22038), (0.93301, 0.81236, 0.22667),
+    (0.96049, 0.77181, 0.22811), (0.98000, 0.73000, 0.22161), (0.99163, 0.68408, 0.20706),
+    (0.99654, 0.63193, 0.18738), (0.99517, 0.57549, 0.16412), (0.98799, 0.51667, 0.13883),
+    (0.97545, 0.45740, 0.11305), (0.95801, 0.39958, 0.08831), (0.93612, 0.34513, 0.06616),
+    (0.91024, 0.29599, 0.04814), (0.88066, 0.25334, 0.03521), (0.84662, 0.21407, 0.02487),
+    (0.80799, 0.17753, 0.01660), (0.76476, 0.14374, 0.01041), (0.71692, 0.11268, 0.00629),
+    (0.66449, 0.08436, 0.00424), (0.60746, 0.05878, 0.00427), (0.54583, 0.03593, 0.00638),
+    (0.47960, 0.01583, 0.01055),
+)
+
+
+def turbo(t: torch.Tensor) -> torch.Tensor:
+    """(...,) values in [0,1] -> (..., 3) Turbo colours, 0 violet-blue, 1 dark red.
+
+    Values outside [0,1] take the end colours.
+    """
+    table = torch.tensor(_TURBO, dtype=torch.float32, device=t.device)
+    x = t.float().clamp(0.0, 1.0) * (len(_TURBO) - 1)
+    i = x.floor().long().clamp(max=len(_TURBO) - 2)
+    f = (x - i)[..., None]
+    return table[i] * (1.0 - f) + table[i + 1] * f
+
+
+def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
+                percentiles: tuple[float, float] = (0.02, 0.98)) -> tuple[float, float] | None:
+    """The depths a frame's colours run between: its own 2nd to 98th percentile.
+
+    Each pixel counts by its alpha, so a few floaters in front of the camera
+    or a faint haze behind the scene do not stretch the range, and no coverage
+    threshold has to be chosen. None for a frame with nothing in it.
+    """
+    covered = alpha > 0.0
+    d, w = depth[covered], alpha[covered]
+    if d.numel() == 0:
+        return None
+    d, order = d.sort()
+    c = w[order].cumsum(0)
+    q = torch.tensor(percentiles, dtype=c.dtype, device=c.device) * c[-1]
+    lo, hi = d[torch.searchsorted(c, q).clamp(max=d.numel() - 1)].tolist()
+    return lo, hi
+
+
+def depth_image(total: torch.Tensor, alpha: torch.Tensor, background) -> torch.Tensor:
+    """(H,W,3) in [0,1]: a depth composite in Turbo, near blue, far red.
+
+    `total` is sum(w z) over the splats in each pixel and `alpha` is sum(w).
+    The depth shown is their ratio, the alpha-weighted mean: the raw sum would
+    pull every soft edge towards the camera, a half-covered pixel reading half
+    its depth. Its colour is then blended over the background by alpha, as
+    the colour render blends its splats, so an empty pixel is background and
+    nothing has to be thresholded. A frame of one depth is the middle colour.
+    """
+    depth = total / alpha.clamp_min(1e-12)
+    bg = torch.as_tensor(background, dtype=torch.float32, device=total.device)
+    span = depth_range(depth, alpha)
+    if span is None:
+        return bg.expand(*total.shape, 3).clone()
+    lo, hi = span
+    if hi - lo <= 1e-5 * abs(hi):
+        t = torch.full_like(depth, 0.5)
+    else:
+        t = (depth - lo) / (hi - lo)
+    a = alpha.clamp(0.0, 1.0)[..., None]
+    return turbo(t) * a + bg * (1.0 - a)
+
+
+def depth_planes(batch: SplatBatch, viewmat: torch.Tensor, K: torch.Tensor, W: int, H: int,
+                 far: float) -> torch.Tensor:
+    """(H,W,2): sum(w z) and alpha, each splat's colour replaced by its depth.
+
+    Drawn through render()'s explicit-colour path, so depth needs no kernel of
+    its own. z is camera-space depth along the optical axis, not distance to
+    the eye: a wall facing the camera reads as one depth, as it does in any
+    depth map, and z is the key the rasteriser sorts splats by.
+    """
+    vm = viewmat.to(batch.means.device, batch.means.dtype)
+    z = batch.means @ vm[2, :3] + vm[2, 3]
+    total, alpha, _ = render(batch.means, batch.quats, batch.scales, batch.opacities, batch.sh,
+                             K, viewmat, W, H, backend="metal", background=None, far=far,
+                             colors=z[:, None].expand(-1, 3), antialias=batch.antialias)
+    return torch.stack([total[..., 0], alpha], dim=-1).detach()
+
+
+def render_planes(batch: SplatBatch, viewmat: torch.Tensor, K: torch.Tensor, W: int, H: int,
+                  background, far: float, look: Look) -> torch.Tensor:
+    """One render of what a client's look shows, before it becomes an image.
+
+    Colour is the (H,W,3) frame itself, alpha is (H,W,1), depth is (H,W,2),
+    see `depth_planes`. A defocused frame averages these over its lens samples
+    and `planes_to_image` colours the mean once: averaging frames already
+    coloured would mix as many depth ranges as there are samples.
+    """
+    if look.mode == "colour":
+        return render_view(batch, viewmat, K, W, H, background, far, look.sh_degree)
+    if look.mode == "depth":
+        return depth_planes(batch, viewmat, K, W, H, far)
+    if look.mode == "alpha":
+        _, alpha, _ = _draw(batch, viewmat, K, W, H, background, far, look.sh_degree)
+        return alpha.detach()[..., None]
+    raise ValueError(f"unknown render mode {look.mode!r}; expected one of {RENDER_MODES}")
+
+
+def planes_to_image(planes: torch.Tensor, mode: str, background) -> torch.Tensor:
+    """(H,W,3) in [0,1] from `render_planes` output, or from a mean of several.
+
+    Alpha is grey, white where the splats are opaque and black where there are
+    none, whatever the background: it is a measurement, not a picture.
+    """
+    if mode == "depth":
+        return depth_image(planes[..., 0], planes[..., 1], background)
+    if mode == "alpha":
+        return planes.clamp(0.0, 1.0).expand(*planes.shape[:2], 3)
+    return planes
 
 
 def readout_text(seconds: float, splats: int, W: int, H: int, *, samples: int | None = None,
@@ -574,6 +738,7 @@ class _Client:
         self.views: list[torch.Tensor] = []
         self.acc: torch.Tensor | None = None
         self.snap: _Snap | None = None
+        self.look = Look()
 
 
 @dataclasses.dataclass
@@ -600,14 +765,17 @@ class LiveView:
     change every step. The FOV is either horizontal (`fov_h`, degrees, turned
     into each browser's vertical FOV through its aspect, as metal-gauss-render
     means it) or already vertical (`fov_v`, radians, e.g. from a camera's K).
+    `sh_degree` is where each browser's SH slider stops: the file's degree, or
+    the trainer's 3.
     """
 
     def __init__(self, viser, source: Callable[[], SplatBatch], *, eye: torch.Tensor,
                  target: torch.Tensor, up, background, far: float, host: str, port: int,
                  max_resolution: int = 1024, fov_h: float | None = None,
                  fov_v: float | None = None, world_flip: torch.Tensor | None = None,
-                 warm_up: bool = True) -> None:
+                 warm_up: bool = True, sh_degree: int = 3) -> None:
         self.source = source
+        self.sh_degree = sh_degree
         self.fov_h, self.fov_v = fov_h, fov_v
         self.flip = world_flip
         self.background = background
@@ -640,7 +808,8 @@ class LiveView:
 
         dist = float(torch.linalg.norm(target - eye))
         gui = self.server.gui
-        with gui.add_folder("Render"):
+        self.render_folder = gui.add_folder("Render")
+        with self.render_folder:
             self.max_resolution = gui.add_slider(
                 "Max resolution", min=256, max=2048, step=16, initial_value=max_resolution)
             self.readout = gui.add_markdown("waiting for the first frame")
@@ -758,6 +927,7 @@ class LiveView:
             client = _Client(handle)
             handle.camera.fov = (self.fov_v if self.fov_v is not None
                                  else vertical_fov(self.fov_h, handle.camera.aspect))
+            self._add_look_controls(client)
 
             @handle.camera.on_update
             async def _(camera) -> None:
@@ -855,6 +1025,48 @@ class LiveView:
     def _connected(self) -> None:
         """Called after a client joined or left, with no lock held."""
 
+    def _add_look_controls(self, client: _Client) -> None:
+        """The Mode dropdown and the SH slider, a pair for each browser.
+
+        Added through that browser's own GUI, inside the shared Render folder:
+        viser copies a server-wide control's value to every browser, so one
+        tab picking depth would have shown depth selected in all of them.
+        """
+        gui = client.handle.gui
+        top = self.sh_degree
+        first = self.max_resolution.order
+        with self.render_folder:
+            mode = gui.add_dropdown(
+                "Mode", RENDER_MODES, initial_value=RENDER_MODES[0], order=first - 0.5,
+                hint="depth: near blue to far red, over this frame's own range; "
+                     "alpha: white is opaque")
+            sh = gui.add_slider(
+                "SH degree", min=0, max=top, step=1, initial_value=top, disabled=top == 0,
+                order=first - 0.25,
+                hint="0 is the view-independent base colour; the file's own degree "
+                     "is the default")
+
+        def changed(_) -> None:
+            sh.disabled = top == 0 or mode.value != "colour"
+            self.set_look(client, Look(str(mode.value), int(sh.value)))
+
+        mode.on_update(changed)
+        sh.on_update(changed)
+
+    def set_look(self, client: _Client, look: Look) -> None:
+        """A browser picked another mode or SH degree: redraw that browser.
+
+        A touch, as a moved camera is, so nothing about scheduling changes.
+        Only this client's: the look is per client, and every other browser's
+        frame is still the right one.
+        """
+        with client.lock:
+            if look == client.look:
+                return
+            client.look = look
+            client.scheduler.touch(time.monotonic())
+        self.wake.set()
+
     def touch_all(self) -> None:
         """A render setting changed: every client counts as moved."""
         now = time.monotonic()
@@ -933,7 +1145,9 @@ class LiveView:
                 if budget is not None and not budget.allow(now):
                     break
                 with client.lock:
-                    pose = client.pose
+                    # Read with the job: a look change touches under this
+                    # lock, so the job's generation and its look agree.
+                    pose, look = client.pose, client.look
                     job = None if pose is None else client.scheduler.next_job(now, samples)
                 if job is None:
                     continue
@@ -945,7 +1159,7 @@ class LiveView:
                     batch = self._cropped(self.source())
                 t0 = time.perf_counter()
                 try:
-                    W, H, image = self._frame(client, job, pose, samples, batch)
+                    W, H, image = self._frame(client, job, pose, samples, batch, look)
                     client.handle.scene.set_background_image(
                         image, format="jpeg", jpeg_quality=job.quality)
                 except Exception as e:
@@ -1090,12 +1304,12 @@ class LiveView:
             self.server.stop()
 
     def _frame(self, client: _Client, job: Job, pose: _Pose, samples: int,
-               batch: SplatBatch):
+               batch: SplatBatch, look: Look):
         W, H = frame_size(pose.aspect, int(self.max_resolution.value), job.scale)
         K = intrinsics_vfov(W, H, pose.fov)
         if job.lens is None:
             vm = pose_to_viewmat(pose.wxyz, pose.position, self.flip)
-            rgb = render_view(batch, vm, K, W, H, self.background, self.far)
+            planes = render_planes(batch, vm, K, W, H, self.background, self.far, look)
         else:
             if client.lens_gen != job.gen:
                 R = quat_to_matrix(pose.wxyz)
@@ -1109,9 +1323,10 @@ class LiveView:
                 client.lens_gen = job.gen
             start, stop = job.lens
             for vm in client.views[start:stop]:
-                frame = render_view(batch, vm, K, W, H, self.background, self.far)
+                frame = render_planes(batch, vm, K, W, H, self.background, self.far, look)
                 client.acc = frame if client.acc is None else client.acc + frame
-            rgb = client.acc / stop
+            planes = client.acc / stop
+        rgb = planes_to_image(planes, look.mode, self.background)
         image = (rgb * 255.0).round().to(torch.uint8).cpu().numpy()
         return W, H, image
 
@@ -1298,14 +1513,15 @@ class TrainingView(LiveView):
         self._sync_frustums()
 
     def _frame(self, client: _Client, job: Job, pose: _Pose, samples: int,
-               batch: SplatBatch):
+               batch: SplatBatch, look: Look):
         """A snapped client sees its camera exactly: that view's own pose and K,
         at the view's aspect, letterboxed into the window, so render and photo
-        share pixel coordinates. The lens path stays pose-based."""
+        share pixel coordinates. The lens path stays pose-based. The photo is
+        the photo in every mode; the PSNR is always the colour render's."""
         with client.lock:
             snap = client.snap
         if snap is None or job.lens is not None:
-            return super()._frame(client, job, pose, samples, batch)
+            return super()._frame(client, job, pose, samples, batch, look)
         view = snap.view
         H0, W0 = (int(s) for s in view.image.shape[:2])
         W, H = view_frame_size(W0, H0, int(self.max_resolution.value), job.scale)
@@ -1314,8 +1530,9 @@ class TrainingView(LiveView):
             image = torch.nn.functional.interpolate(photo, size=(H, W), mode="area")[0] \
                 .permute(1, 2, 0).round().clamp(0, 255).to(torch.uint8).numpy()
         else:
-            rgb = render_view(batch, view.viewmat, scale_K(view.K, (W0, H0), (W, H)),
-                              W, H, self.background, self.far)
+            planes = render_planes(batch, view.viewmat, scale_K(view.K, (W0, H0), (W, H)),
+                                   W, H, self.background, self.far, look)
+            rgb = planes_to_image(planes, look.mode, self.background)
             image = (rgb * 255.0).round().to(torch.uint8).cpu().numpy()
             if not job.preview and snap.psnr is None:
                 snap.psnr = self._view_psnr(view, batch)
@@ -1455,7 +1672,8 @@ def main(argv: list[str] | None = None) -> int:
              background=(1.0, 1.0, 1.0) if a.background == "white" else (0.0, 0.0, 0.0),
              far=scene_far(means, eye, target), host=a.host, port=a.port,
              max_resolution=a.max_resolution, fov_h=fov_h,
-             world_flip=_GL2CV if a.convention == "opengl" else None).serve_forever()
+             world_flip=_GL2CV if a.convention == "opengl" else None,
+             sh_degree=sp.sh_degree).serve_forever()
     return 0
 
 if __name__ == "__main__":
