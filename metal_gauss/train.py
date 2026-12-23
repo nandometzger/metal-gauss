@@ -421,9 +421,6 @@ def train(args) -> dict:
         if args.grow:
             # The capacity ramp starts where the file is, not at a count chosen
             # for a random init; set on args so the report and ETA see it.
-            if args.start_active != init["kept"]:
-                print(f"  the capacity ramp starts at the file's {init['kept']:,} splats, "
-                      f"not --start-active {args.start_active:,}")
             args.start_active = init["kept"]
     else:
         p = init_params(scene, args.budget, device)
@@ -693,15 +690,21 @@ def train(args) -> dict:
                         "active": active})
 
     wall_s = clock.elapsed()
-    export = None
+    export, failed = None, None
     if args.export:
         # Before the report, so the report can name the file by its hash: that
         # is what a later --init-ply run records, and how its init block is
-        # traced back to the run that made the file.
-        export_ply({k: (v[:active] if torch.is_tensor(v) else v) for k, v in p.items()},
-                   args.export, filter_3d=filter_3d, antialiased=args.antialias)
-        export = {"path": str(args.export), "sha256": sha256_of(args.export)}
-        print(f"exported {args.export}")
+        # traced back to the run that made the file. A failed write (a full
+        # disk, an .spz past its range) is recorded and raised after the report
+        # is written, so it does not take the run's numbers with it.
+        try:
+            export_ply({k: (v[:active] if torch.is_tensor(v) else v) for k, v in p.items()},
+                       args.export, filter_3d=filter_3d, antialiased=args.antialias)
+            export = {"path": str(args.export), "sha256": sha256_of(args.export)}
+            print(f"exported {args.export}")
+        except Exception as e:
+            export = {"path": str(args.export), "error": f"{type(e).__name__}: {e}"}
+            failed = failed or e
     out = _run_report(args, log, wall_s, active,
                       preview_s=live.preview_s if live is not None else 0.0,
                       paused_s=clock.paused_s, init=init, export=export)
@@ -709,6 +712,8 @@ def train(args) -> dict:
         if dest:
             Path(dest).parent.mkdir(parents=True, exist_ok=True)
             Path(dest).write_text(json.dumps(out, indent=2, default=str))
+    if failed is not None:
+        raise failed
     if live is not None:
         print("training finished; the viewer keeps serving the final model until Ctrl-C",
               flush=True)
@@ -930,7 +935,10 @@ def main():
                     help="steps per SH band; 0 disables warmup")
     ap.add_argument("--grow", action="store_true", default=True)
     ap.add_argument("--no-grow", dest="grow", action="store_false")
-    ap.add_argument("--start-active", type=int, default=150_000)
+    ap.add_argument("--start-active", type=int, default=None,
+                    help="splats active at step 1 under --grow (default 150000, "
+                         "clamped to the budget); an --init-ply run starts at the "
+                         "file's count instead")
     ap.add_argument("--grow-until-frac", type=float, default=0.7)
     ap.add_argument("--relocate-until-frac", type=float, default=0.85)
     # LichtFeld's steps_scaler: scale EVERY schedule together so a short run is
@@ -1020,7 +1028,7 @@ def main():
                          "an unset --budget grows to the file's count rather than "
                          "drop any.")
     ap.add_argument("--export-every", type=int, default=0,
-                    help="also write a checkpoint ply every N steps, named "
+                    help="also write a snapshot ply every N steps, named "
                          "<export>.stepNNNNNN.ply. Used to build the wall-clock "
                          "convergence comparison: the checkpoint's mtime gives "
                          "its real elapsed time, which beats interpolating from "
@@ -1032,6 +1040,9 @@ def main():
         from metal_gauss.viewer import import_viser
         import_viser()                  # before a scene load, not after it
     budget_was_auto = args.budget is None
+    start_active_given = args.start_active is not None
+    if not start_active_given:
+        args.start_active = 150_000
     if args.num_downscales is None:
         args.num_downscales = 0 if args.init_ply else 2
         if args.init_ply:
@@ -1068,6 +1079,10 @@ def main():
         if budget_was_auto and n_file > args.budget:
             args.budget = n_file
             print(f"budget {args.budget:,} (the --init-ply file's count, above the auto budget)")
+        kept = min(n_file, args.budget)
+        if args.grow and start_active_given and args.start_active != kept:
+            print(f"the capacity ramp starts at the file's {kept:,} splats, "
+                  f"not --start-active {args.start_active:,}")
     if args.steps_scaler != 1.0:
         print(f"steps_scaler {args.steps_scaler}: {args.steps} steps, relocate every "
               f"{args.relocate_every}, eval every {args.eval_every}, "

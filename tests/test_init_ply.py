@@ -325,7 +325,7 @@ def test_an_auto_budget_never_drops_the_files_splats(tmp_path, monkeypatch):
 def test_an_init_run_trains_at_full_resolution_unless_told_otherwise(tmp_path, monkeypatch):
     """Coarse-to-fine is a curriculum for a random init; it blurs a trained model.
 
-    On lego it took a 27.65 dB export down to 21.12 at step 1000.
+    On lego it took a 27.69 dB export down to 21.27 at step 1000.
     """
     _splats_file(tmp_path / "a.ply", 50, 0)
     init = ("--init-ply", str(tmp_path / "a.ply"))
@@ -333,6 +333,20 @@ def test_an_init_run_trains_at_full_resolution_unless_told_otherwise(tmp_path, m
     assert _main(monkeypatch, "--blender", "x", *init, "--num-downscales", "2")["num_downscales"] == 2
     assert _main(monkeypatch, "--blender", "x")["num_downscales"] == 2
     assert _main(monkeypatch, "--blender", "x", "--num-downscales", "0")["num_downscales"] == 0
+
+
+def test_the_ramp_notice_is_only_for_a_start_active_the_user_gave(tmp_path, monkeypatch,
+                                                                  capsys):
+    _splats_file(tmp_path / "a.ply", 50, 0)
+    init = ("--blender", "x", "--init-ply", str(tmp_path / "a.ply"))
+    _main(monkeypatch, *init)
+    assert "--start-active" not in capsys.readouterr().out, "the user never passed it"
+    _main(monkeypatch, *init, "--start-active", "1000")
+    assert "starts at the file's 50 splats, not --start-active 1,000" in capsys.readouterr().out
+    _main(monkeypatch, *init, "--start-active", "50")
+    assert "--start-active" not in capsys.readouterr().out, "they agree"
+    assert _main(monkeypatch, "--blender", "x", "--budget", "300000")["start_active"] \
+        == 150_000, "the default is still 150k"
 
 
 @pytest.mark.parametrize("name, content", [("nope.ply", None), ("junk.ply", b"junk"),
@@ -423,3 +437,27 @@ def test_an_init_run_starts_at_the_exported_runs_psnr(tmp_path, monkeypatch):
     assert b["export"] is None
     assert (init["splats"], init["kept"], init["padded"]) == (n, n, 4000 - n)
     assert a["init"] == {"source": "scene"}
+
+
+@mps
+def test_a_failed_export_still_writes_the_report(tmp_path, monkeypatch):
+    """The export is written before the report so the report can hash it. A full
+    disk, or an .spz past its +-2048 range, must not take the report with it."""
+    import metal_gauss.train as train_mod
+
+    def full_disk(*a, **kw):
+        raise OSError("No space left on device")
+
+    scene = _write_scene(tmp_path / "mini")
+    monkeypatch.setattr(train_mod, "export_ply", full_disk)
+    monkeypatch.setattr(sys, "argv", ["metal-gauss-train", "--blender", str(scene),
+                                      "--max-resolution", "32", "--steps", "5",
+                                      "--budget", "2000", "--start-active", "1000",
+                                      "--export", str(tmp_path / "a.ply"),
+                                      "--report", str(tmp_path / "a.json")])
+    with pytest.raises(OSError, match="No space left"):
+        train_mod.main()
+    rep = json.loads((tmp_path / "a.json").read_text())
+    assert rep["export"] == {"path": str(tmp_path / "a.ply"),
+                             "error": "OSError: No space left on device"}
+    assert rep["final_psnr"] is not None

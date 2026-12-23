@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from bench.runner import RunDiverged, RunFailed, run  # noqa: E402
+from bench.runner import RunDiverged, RunFailed, provenance, run  # noqa: E402
 
 OUTDOOR = ["bicycle", "flowers", "garden", "stump", "treehill"]
 INDOOR = ["room", "counter", "kitchen", "bonsai"]
@@ -129,7 +129,7 @@ def main():
                          "wall_s": rep["harness_wall_s"],
                          "train_only_wall_s": m["wall_s"],
                          "n_splats": m["n_splats"],
-                         "resolved": res, "env": rep["env"]})
+                         **provenance(rep)})
             _write(out, args, rows, t_all)
 
     per_scene, mean, total = _write(out, args, rows, t_all)

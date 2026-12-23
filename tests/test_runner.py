@@ -112,6 +112,28 @@ def test_the_opt_in_is_recorded_in_the_result(tmp_path, monkeypatch):
     assert "harness_allowed" not in run({"steps": 7000}, report=tmp_path / "r.json")
 
 
+def test_an_opted_in_init_run_keeps_its_hash_in_a_sweep_row():
+    """A sweep row keeps `resolved` and `env`; the hash lives in `init`."""
+    from bench.runner import provenance
+
+    rep = _init_report()
+    rep["harness_allowed"] = ["init_file"]
+    row = provenance(rep)
+    assert row["init"]["sha256"] == "ab" * 32
+    assert row["harness_allowed"] == ["init_file"]
+    assert row["resolved"] == rep["resolved"] and row["env"] == rep["env"]
+    assert provenance(_report()) == {"resolved": _report()["resolved"], "env": {}}, \
+        "a scene run's row is unchanged"
+
+
+def test_the_sweeps_build_their_rows_through_it():
+    import bench.mipnerf360_sweep as M
+    import bench.nerf_synthetic_sweep as N
+    from bench.runner import provenance
+
+    assert M.provenance is provenance and N.provenance is provenance
+
+
 def test_divergence_between_requested_and_actual_is_fatal():
     """Request 100k, have the trainer report 300k -> must be caught.
 

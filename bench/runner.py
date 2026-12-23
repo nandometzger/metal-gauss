@@ -164,6 +164,23 @@ def check(spec: dict, report: dict, *, allow_init_file: bool = False) -> list[st
     return bad
 
 
+def provenance(rep: dict) -> dict:
+    """What a result row keeps of a report, so the number stays attributable.
+
+    `resolved` and `env` always. A run that started from a file (accepted only
+    with allow_init_file) also keeps its `init` block, which holds the file's
+    hash, and the opt-in itself; without them the row names a path and nothing
+    that says which file was there.
+    """
+    row = {"resolved": rep["resolved"], "env": rep["env"]}
+    init = rep.get("init") or {"source": "scene"}
+    if init.get("source") != "scene":
+        row["init"] = init
+    if rep.get("harness_allowed"):
+        row["harness_allowed"] = rep["harness_allowed"]
+    return row
+
+
 def run(spec: dict, *, report: Path | None = None, cwd: Path = ROOT,
         timeout: float | None = None, strict: bool = True,
         allow_init_file: bool = False) -> dict:
