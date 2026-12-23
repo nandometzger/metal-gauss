@@ -455,9 +455,10 @@ def train(args) -> dict:
                     # at 1600p. That is the mechanism behind opacity_grad
                     # winning at 270p and losing at 1600p. A gate keeps the
                     # "where" signal without the concentration.
-                    live = avg_grad[avg_grad > 0]
-                    if live.numel() > 0:
-                        thr = torch.quantile(live.float(),
+                    # not `live`: that is the viewer handle used below
+                    seen = avg_grad[avg_grad > 0]
+                    if seen.numel() > 0:
+                        thr = torch.quantile(seen.float(),
                                              1.0 - args.densify_gate_frac)
                         w = torch.sigmoid(p["logit_opac"]) * (avg_grad > thr)
                     else:
