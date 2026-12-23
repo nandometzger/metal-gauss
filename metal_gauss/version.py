@@ -3,9 +3,8 @@
 `importlib.metadata.version()` answers for the installed distribution, which
 need not be the code imported. An editable install (`pip install -e .`, as
 CONTRIBUTING sets up) keeps the version it had when it was installed, and a
-checkout on PYTHONPATH shadows whatever is installed. Every run report written
-by 0.4.0 code from such a checkout recorded 0.2.0, beside a git SHA that was
-right.
+checkout on PYTHONPATH shadows whatever is installed. On one such machine,
+reports from 0.4.0 code recorded 0.2.0, beside a git SHA that was right.
 
 pyproject.toml stays the one place the version is written, because the release
 workflow checks the tag against it. So a package that sits in a source
@@ -55,7 +54,8 @@ def _project_strings(text: str) -> dict:
     Enough for name and version, which are plain one-line strings in any
     pyproject the release workflow accepts.
     """
-    m = re.search(r"^\[project\][ \t]*$(.*?)(?=^[ \t]*\[|\Z)", text, re.M | re.S)
+    m = re.search(r"^\[[ \t]*project[ \t]*\][ \t]*(?:#[^\n]*)?$(.*?)(?=^[ \t]*\[|\Z)",
+                  text, re.M | re.S)
     if m is None:
         return {}
     return dict(re.findall(r"""^[ \t]*([A-Za-z0-9_-]+)[ \t]*=[ \t]*["']([^"'\n]*)["']""",

@@ -1,8 +1,9 @@
 """The version a run records is the version of the code that ran.
 
 `importlib.metadata` answers for the installed distribution, not for the code
-imported. A stale editable install, or a checkout on PYTHONPATH, recorded 0.2.0
-in every report written by 0.4.0 code, beside a git SHA that was right.
+imported: a stale editable install, or a checkout on PYTHONPATH, reports some
+other version. On one machine, reports from 0.4.0 code recorded 0.2.0, beside a
+git SHA that was right.
 
 CPU-only and torch-free, so the CI job that installs nothing but pytest runs it.
 """
@@ -86,6 +87,14 @@ def test_an_installed_copy_reports_its_metadata(tmp_path, toml, monkeypatch):
     """site-packages has no pyproject.toml beside the package."""
     _installed(monkeypatch, "1.2.3")
     assert running_version(_package(tmp_path / "site-packages")) == "1.2.3"
+
+
+def test_crlf_and_a_commented_header_still_read(tmp_path, toml, monkeypatch):
+    _installed(monkeypatch, "0.2.0")
+    text = _OURS.replace("[project]\n", "[ project ]  # the package\n")
+    pkg = _package(tmp_path)
+    (tmp_path / "pyproject.toml").write_bytes(text.replace("\n", "\r\n").encode())
+    assert running_version(pkg) == "9.8.7"
 
 
 def test_someone_elses_pyproject_is_not_ours(tmp_path, toml, monkeypatch):

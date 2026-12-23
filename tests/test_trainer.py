@@ -459,11 +459,12 @@ def test_run_report_records_the_version_of_the_code_that_ran():
     """A pip install has no .git, so the version is the only build identity.
 
     This suite runs from a checkout, so that is pyproject's version, whatever
-    a stale editable install says (0.2.0 in every report from 0.4.0 code).
+    a stale editable install says.
     """
     import argparse
-    import tomllib
     from pathlib import Path
+
+    tomllib = pytest.importorskip("tomllib")       # Python 3.11+
 
     from metal_gauss.train import _run_report
 
