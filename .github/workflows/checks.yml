@@ -37,9 +37,9 @@ jobs:
         run: pip install pytest
 
       - name: Harness regression tests
-        # These tests cover pure argv/dict logic and the dependency-free schedule
-        # resolver. They import no torch and require no GPU.
-        run: pytest tests/test_runner.py tests/test_schedule.py -q
+        # These tests cover pure argv/dict logic, the dependency-free schedule
+        # resolver and the version lookup. They import no torch and require no GPU.
+        run: pytest tests/test_runner.py tests/test_schedule.py tests/test_version.py -q
 
       - name: README tables match their JSONs
         run: python bench/readme_tables.py --check

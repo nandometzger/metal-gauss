@@ -455,12 +455,19 @@ def test_the_live_preview_renders_exactly_what_training_renders():
     assert torch.equal(trained.detach().clamp(0.0, 1.0), previewed)
 
 
-def test_run_report_records_the_installed_package_version():
-    """A pip install has no .git, so the version is the only build identity."""
+def test_run_report_records_the_version_of_the_code_that_ran():
+    """A pip install has no .git, so the version is the only build identity.
+
+    This suite runs from a checkout, so that is pyproject's version, whatever
+    a stale editable install says (0.2.0 in every report from 0.4.0 code).
+    """
     import argparse
-    import importlib.metadata
+    import tomllib
+    from pathlib import Path
 
     from metal_gauss.train import _run_report
 
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    want = tomllib.loads(pyproject.read_text())["project"]["version"]
     out = _run_report(argparse.Namespace(steps=10, budget=100), [], 1.0, 100)
-    assert out["env"]["version"] == importlib.metadata.version("metal-gauss")
+    assert out["env"]["version"] == want
