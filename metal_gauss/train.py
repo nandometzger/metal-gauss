@@ -12,7 +12,6 @@ stays flat.
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
 import math
 import platform
@@ -30,6 +29,7 @@ from metal_gauss.schedule import (auto_budget, format_duration,  # noqa: F401
 from metal_gauss.appearance import AppearanceModel
 from metal_gauss.mcmc import add_noise, grow, relocate
 from metal_gauss.mipfilter import apply_3d_filter, compute_3d_filter
+from metal_gauss.version import running_version
 from metal_gauss.viewer import SplatBatch, TrainClock
 
 C0 = 0.28209479177387814
@@ -704,19 +704,13 @@ def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: flo
         except Exception:
             return None
 
-    def _version():
-        try:
-            return importlib.metadata.version("metal-gauss")
-        except importlib.metadata.PackageNotFoundError:   # uninstalled checkout
-            return None
-
     resolved = {k: v for k, v in sorted(vars(args).items())}
     ms = (1000.0 * wall_s / args.steps) if args.steps else None
     return {
         "schema": 1,
         "resolved": resolved,
         "env": {
-            "version": _version(),
+            "version": running_version(),
             "git": _git("rev-parse", "--short", "HEAD"),
             "dirty": bool(_git("status", "--porcelain")),
             "torch": torch.__version__,
