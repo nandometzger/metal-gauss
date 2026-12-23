@@ -918,17 +918,34 @@ def test_uncovered_pixels_show_the_background_and_soft_ones_blend_into_it():
 
 def test_a_dominant_flat_layer_does_not_hide_what_is_in_front_of_it():
     """98% of a frame on one wall puts both its 2nd and 98th percentile on the
-    wall. The range then falls back to the nearest and farthest covered depth,
-    so a small object in front (1%) and one behind (1%) keep their colours."""
+    wall. The minimum span keeps the range around the wall, so a small object
+    in front (1%) takes the near end, one behind (1%) the far end, and the wall
+    the middle: three colours, not one."""
     depth = torch.full((100, 100), 3.0)
     depth[0, :] = 1.0
     depth[1, :] = 5.0
     alpha = torch.ones_like(depth)
-    assert depth_range(depth, alpha) == (1.0, 5.0)
     out = depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))
     assert torch.allclose(out[0, 0], turbo(torch.tensor(0.0)), atol=1e-6)
     assert torch.allclose(out[1, 0], turbo(torch.tensor(1.0)), atol=1e-6)
     assert torch.allclose(out[50, 50], turbo(torch.tensor(0.5)), atol=1e-6)
+
+
+def test_faint_outliers_do_not_flatten_a_shallow_object():
+    """An object 20 away with 0.5 of relief, as a zoomed-out model or a facade
+    across the street is, plus faint haze far behind and faint floaters near
+    the camera. The range stays on the object: the outliers carry almost no
+    alpha, and the unweighted nearest-to-farthest range (0.5 to 100) would
+    leave the object half a percent of the map."""
+    relief = torch.linspace(20.0, 20.5, 9480)
+    haze, floaters = torch.full((300,), 100.0), torch.full((20,), 0.5)
+    depth = torch.cat([relief, haze, floaters])
+    alpha = torch.cat([torch.ones(9480), torch.full((300,), 0.01), torch.full((20,), 0.01)])
+    lo, hi = depth_range(depth, alpha)
+    assert 19.5 < lo < 20.0 and 20.5 < hi < 21.0
+    assert 0.5 / (hi - lo) > 0.4, "the object spans a good part of the map"
+    out = depth_image(depth * alpha, alpha, (1.0, 1.0, 1.0))
+    assert float((out[0] - out[9479]).abs().max()) > 0.3, "near and far relief differ"
 
 
 def test_a_flat_wall_does_not_stretch_its_jitter_over_the_map():

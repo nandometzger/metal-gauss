@@ -568,13 +568,13 @@ def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
     or a faint haze behind the scene do not stretch the range, and no coverage
     threshold has to be chosen. None for a frame with nothing in it.
 
-    Two cases where the percentiles mislead. A frame that is 96% one wall has
-    both percentiles on the wall, and would draw everything, including what
-    stands in front of it, in one colour: then the range is the nearest to the
-    farthest covered depth instead. And a wall's own splat jitter is not
-    structure: the range is never narrower than DEPTH_MIN_SPAN of the median
-    depth, widened about its middle, which also gives a frame of one depth the
-    middle colour.
+    A wall's own splat jitter is not structure, so the range is never
+    narrower than DEPTH_MIN_SPAN of the median depth, widened about its
+    middle. That also gives a frame of one depth the middle colour, and when
+    one wall fills nearly the whole frame, what stands in front of it or
+    behind it takes the end colours. There is deliberately no fallback to the
+    nearest and farthest covered depth: those are faint floaters and haze in
+    any real frame, and would leave a shallow object one flat colour.
     """
     covered = alpha > 0.0
     d, w = depth[covered], alpha[covered]
@@ -586,8 +586,6 @@ def depth_range(depth: torch.Tensor, alpha: torch.Tensor,
                      device=c.device) * c[-1]
     lo, median, hi = d[torch.searchsorted(c, q).clamp(max=d.numel() - 1)].tolist()
     floor = max(DEPTH_MIN_SPAN * abs(median), 1e-6)
-    if hi - lo < floor:
-        lo, hi = float(d[0]), float(d[-1])
     if hi - lo < floor:
         mid = 0.5 * (lo + hi)
         lo, hi = mid - 0.5 * floor, mid + 0.5 * floor
