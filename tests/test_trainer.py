@@ -344,7 +344,7 @@ def test_grad_gate_densification_runs(tmp_path, monkeypatch):
     real_relocate = train_mod.relocate
 
     def spy(p, *a, weights=None, **kw):
-        gates.append(weights)
+        gates.append((weights, kw["active"]))
         return real_relocate(p, *a, weights=weights, **kw)
 
     monkeypatch.setattr(train_mod, "relocate", spy)
@@ -358,10 +358,11 @@ def test_grad_gate_densification_runs(tmp_path, monkeypatch):
 
     assert json.loads((tmp_path / "r.json").read_text())["final_psnr"] > 0
     assert len(gates) == 2, "relocation ran at steps 10 and 20"
-    gated = [w for w in gates if w is not None]
+    gated = [(w, a) for w, a in gates if w is not None]
     assert gated, "no step had a gradient to gate on"
-    assert all(0 < int((w > 0).sum()) < w.numel() for w in gated), \
-        "the gate should keep some gaussians and drop others"
+    # over the active rows only: the rows past `active` are always zero
+    assert all(0 < int((w[:a] > 0).sum()) < a for w, a in gated), \
+        "the gate should keep some active gaussians and drop others"
 
 
 # ---------------------------------------------------------------- CLI + report
