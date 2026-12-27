@@ -558,22 +558,27 @@ torch::Tensor bin_count(torch::Tensor uv, torch::Tensor rxy, torch::Tensor conic
     return counts;
 }
 
+// Tile ids as 16-bit keys when the frame has at most 32767 tiles (32-bit
+// otherwise), with the gaussian id of each pair. `offsets` places each
+// gaussian's pairs; the caller scans them in depth order (see binning.metal).
 std::vector<torch::Tensor> bin_write(torch::Tensor uv, torch::Tensor rxy,
                                      torch::Tensor conic, torch::Tensor opacity,
-                                     torch::Tensor valid, torch::Tensor depth,
-                                     torch::Tensor offsets, int64_t total,
+                                     torch::Tensor valid, torch::Tensor offsets,
+                                     int64_t total,
                                      int64_t W, int64_t H, int64_t tile,
                                      int64_t tiles_x, int64_t tiles_y)
 {
     const int64_t N = uv.size(0);
+    const bool narrow = tiles_x * tiles_y <= 32767;
     auto keys = torch::empty({total}, torch::TensorOptions()
-                             .dtype(torch::kInt64).device(uv.device()));
+                             .dtype(narrow ? torch::kInt16 : torch::kInt32)
+                             .device(uv.device()));
     auto ids  = torch::empty({total}, torch::TensorOptions()
                              .dtype(torch::kInt32).device(uv.device()));
     BinParamsHost P{(uint)N, (uint)W, (uint)H, (uint)tile,
                     (uint)tiles_x, (uint)tiles_y, 0, 0};
-    bin_dispatch("bin_write",
-                 {uv, rxy, conic, opacity, valid, depth, offsets, keys, ids}, P, 9);
+    bin_dispatch(narrow ? "bin_write_t16" : "bin_write_t32",
+                 {uv, rxy, conic, opacity, valid, offsets, keys, ids}, P, 8);
     return {keys, ids};
 }
 

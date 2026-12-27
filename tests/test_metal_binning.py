@@ -98,3 +98,29 @@ def test_empty_scene_is_handled():
     gid, off, tx = build_tile_lists_metal(uv, rxy, depth, valid, conic, op, W, H, 16)
     assert gid.numel() == 0
     assert int(off[-1]) == 0
+
+
+@pytest.mark.parametrize("tile", [16, 32])
+def test_each_tile_lists_its_gaussians_front_to_back(tile):
+    """The contract the rasteriser composites by: per tile, depth never decreases."""
+    from metal_gauss.metal_backend import _load, build_tile_lists_metal
+    s = _scene(seed=3)
+    W, H = s["W"], s["H"]
+    ext = _load()
+    vm = torch.eye(4)
+    cc = (-vm[:3, :3].T @ vm[:3, 3]).contiguous()
+    uv, conic, depth, rxy, valid, _ = ext.preprocess_forward(
+        s["means"], s["quats"], s["scales"], s["sh"], s["sh"], s["op"],
+        vm.contiguous(), 200.0, 200.0, W / 2, H / 2, W, H, 0.01, 100.0, 0.3,
+        1.0 * max(W, H), cc, 3)
+    gid, off, tx = build_tile_lists_metal(uv, rxy, depth, valid, conic, s["op"],
+                                          W, H, tile)
+    o = off.to(torch.int64).cpu()
+    d = depth.cpu()[gid.cpu().long()]
+    tile_of = torch.repeat_interleave(torch.arange(o.numel() - 1), o[1:] - o[:-1])
+    same_tile = tile_of[1:] == tile_of[:-1]
+    assert int(same_tile.sum()) > 1000, "too few neighbours in a tile to say anything"
+    assert bool((d[1:][same_tile] >= d[:-1][same_tile]).all())
+    # every valid gaussian that claims a tile appears in it exactly once
+    pairs = tile_of * (valid.numel() + 1) + gid.cpu().long()
+    assert pairs.unique().numel() == pairs.numel()

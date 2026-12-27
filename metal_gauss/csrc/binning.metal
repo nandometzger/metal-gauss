@@ -14,6 +14,14 @@ using namespace metal;
 // Two passes because the surviving pair count per gaussian is not known until
 // the test runs: pass 1 counts, the host scans, pass 2 writes at the scanned
 // offsets. Both passes run the identical loop so their counts cannot disagree.
+//
+// Pass 2 writes only the tile id, 16 bits when the frame has at most 32767
+// tiles. Depth order comes from the offsets instead: the host scans the
+// counts in depth order, so the pairs land front to back and a STABLE sort on
+// the tile id alone leaves each tile's list front to back. Sorting 1.84M
+// 16-bit keys stably takes 1.30 ms on an M5, against 4.63 ms for the packed
+// (tile << 32 | depth) 64-bit key it replaces, and the depth sort over the
+// gaussians adds 0.90 ms (fastgs and LichtFeld Studio sort the same way).
 
 struct BinParams {
     uint N, W, H, tile, tiles_x, tiles_y, pad0, pad1;
@@ -44,12 +52,12 @@ inline float min_q_over_rect(float2 mu, float3 c, float x0, float x1,
 }
 
 // Shared tile walk. When `keys` is null this only counts; otherwise it writes.
+template <typename Key>
 inline uint bin_walk(uint g,
                      device const float2* uv, device const float2* rxy,
                      device const packed_float3* conic, device const float* opacity,
-                     device const float* depth,
                      constant BinParams& P,
-                     device ulong* keys, device int* ids, uint write_at)
+                     device Key* keys, device int* ids, uint write_at)
 {
     const float2 mu = uv[g];
     const float2 r  = rxy[g];
@@ -67,9 +75,6 @@ inline uint bin_walk(uint g,
     if (oa <= 1.0f) return 0u;
     const float thr = 2.0f * log(oa);
 
-    uint dbits = 0u;
-    if (keys) dbits = as_type<uint>(depth[g]);
-
     uint n = 0u;
     for (int ty = y0; ty <= y1; ++ty) {
         const float ry0 = float(ty * int(P.tile));
@@ -79,8 +84,7 @@ inline uint bin_walk(uint g,
             const float rx1 = min(float((tx + 1) * int(P.tile)), float(P.W));
             if (min_q_over_rect(mu, c, rx0, rx1, ry0, ry1) >= thr) continue;
             if (keys) {
-                const ulong tid = ulong(uint(ty) * P.tiles_x + uint(tx));
-                keys[write_at + n] = (tid << 32) | ulong(dbits);
+                keys[write_at + n] = Key(uint(ty) * P.tiles_x + uint(tx));
                 ids[write_at + n]  = int(g);
             }
             ++n;
@@ -100,21 +104,44 @@ kernel void bin_count(device const float2*        uv      [[buffer(0)]],
 {
     if (g >= P.N) return;
     counts[g] = (valid[g] == 0) ? 0u
-              : bin_walk(g, uv, rxy, conic, opacity, nullptr, P, nullptr, nullptr, 0u);
+              : bin_walk<int>(g, uv, rxy, conic, opacity, P, nullptr, nullptr, 0u);
 }
 
-kernel void bin_write(device const float2*        uv      [[buffer(0)]],
-                      device const float2*        rxy     [[buffer(1)]],
-                      device const packed_float3* conic   [[buffer(2)]],
-                      device const float*         opacity [[buffer(3)]],
-                      device const int*           valid   [[buffer(4)]],
-                      device const float*         depth   [[buffer(5)]],
-                      device const uint*          offsets [[buffer(6)]],
-                      device ulong*               keys    [[buffer(7)]],
-                      device int*                 ids     [[buffer(8)]],
-                      constant BinParams&         P       [[buffer(9)]],
-                      uint g [[thread_position_in_grid]])
+template <typename Key>
+inline void bin_write_impl(uint g,
+                           device const float2* uv, device const float2* rxy,
+                           device const packed_float3* conic, device const float* opacity,
+                           device const int* valid, device const uint* offsets,
+                           device Key* keys, device int* ids, constant BinParams& P)
 {
     if (g >= P.N || valid[g] == 0) return;
-    bin_walk(g, uv, rxy, conic, opacity, depth, P, keys, ids, offsets[g]);
+    bin_walk<Key>(g, uv, rxy, conic, opacity, P, keys, ids, offsets[g]);
+}
+
+kernel void bin_write_t16(device const float2*        uv      [[buffer(0)]],
+                          device const float2*        rxy     [[buffer(1)]],
+                          device const packed_float3* conic   [[buffer(2)]],
+                          device const float*         opacity [[buffer(3)]],
+                          device const int*           valid   [[buffer(4)]],
+                          device const uint*          offsets [[buffer(5)]],
+                          device short*               keys    [[buffer(6)]],
+                          device int*                 ids     [[buffer(7)]],
+                          constant BinParams&         P       [[buffer(8)]],
+                          uint g [[thread_position_in_grid]])
+{
+    bin_write_impl<short>(g, uv, rxy, conic, opacity, valid, offsets, keys, ids, P);
+}
+
+kernel void bin_write_t32(device const float2*        uv      [[buffer(0)]],
+                          device const float2*        rxy     [[buffer(1)]],
+                          device const packed_float3* conic   [[buffer(2)]],
+                          device const float*         opacity [[buffer(3)]],
+                          device const int*           valid   [[buffer(4)]],
+                          device const uint*          offsets [[buffer(5)]],
+                          device int*                 keys    [[buffer(6)]],
+                          device int*                 ids     [[buffer(7)]],
+                          constant BinParams&         P       [[buffer(8)]],
+                          uint g [[thread_position_in_grid]])
+{
+    bin_write_impl<int>(g, uv, rxy, conic, opacity, valid, offsets, keys, ids, P);
 }

@@ -301,9 +301,14 @@ def build_tile_lists_metal(uv, rxy, depth, valid, conic, opacity, W, H, tile,
     gathers before any filtering; here the whole expansion is two kernels, and
     the ellipse test that cost 14.6 ms in torch is a few ALU ops on registers.
 
-    Only the sort stays in torch -- MPS has no exposed device radix sort, and
-    torch.sort on the packed key is the fastest thing available. It now sorts
-    ~37% fewer keys.
+    The sorts stay in torch -- MPS has no exposed device radix sort. Depth
+    order is set once per GAUSSIAN rather than per pair: the counts are scanned
+    in depth order, so the pairs are written front to back, and a stable sort
+    on the tile id alone (16-bit up to 32767 tiles) keeps each tile's list in
+    that order. On a trained 600k lego at 800x800 (1.84M pairs) that is a
+    0.90 ms depth argsort plus a 1.30 ms key sort, where the packed 64-bit
+    (tile, depth) key took 4.63 ms, and the gathers after it move half the
+    bytes.
     """
     ext = _load()
     device = uv.device
@@ -317,21 +322,27 @@ def build_tile_lists_metal(uv, rxy, depth, valid, conic, opacity, W, H, tile,
         return (torch.zeros(0, dtype=torch.int32, device=device),
                 torch.zeros(n_tiles + 1, dtype=torch.int32, device=device), tx)
 
+    valid_i32 = valid.to(torch.int32).contiguous()
     counts = ext.bin_count(uv.contiguous(), rxy.contiguous(), conic.contiguous(),
-                           opacity.contiguous(), valid.to(torch.int32).contiguous(),
-                           W, H, tile, tx, ty)
-    offs = torch.cumsum(counts, 0, dtype=torch.int64) - counts
-    total = int(offs[-1].item()) + int(counts[-1].item())
+                           opacity.contiguous(), valid_i32, W, H, tile, tx, ty)
+    # Scan the counts front to back, then hand each gaussian its offset back in
+    # index order: the write pass then lays the pairs down in depth order.
+    # Invalid gaussians count zero pairs, so where they sort does not matter.
+    by_depth = torch.argsort(depth)
+    counts_d = counts[by_depth]
+    offs_d = torch.cumsum(counts_d, 0, dtype=torch.int32) - counts_d
+    total = int(offs_d[-1].item()) + int(counts_d[-1].item())
     if total == 0:
         return (torch.zeros(0, dtype=torch.int32, device=device),
                 torch.zeros(n_tiles + 1, dtype=torch.int32, device=device), tx)
+    offs = torch.empty_like(offs_d)
+    offs[by_depth] = offs_d
 
     keys, ids = ext.bin_write(uv.contiguous(), rxy.contiguous(), conic.contiguous(),
-                              opacity.contiguous(), valid.to(torch.int32).contiguous(),
-                              depth.contiguous(), offs.to(torch.int32).contiguous(),
+                              opacity.contiguous(), valid_i32, offs.contiguous(),
                               total, W, H, tile, tx, ty)
-    order = torch.argsort(keys)
-    tile_sorted = (keys[order] >> 32)
+    order = torch.argsort(keys, stable=True)
+    tile_sorted = keys[order]
     gauss_sorted = ids[order]
     offsets = torch.searchsorted(
         tile_sorted, torch.arange(n_tiles + 1, device=device, dtype=tile_sorted.dtype))
@@ -351,7 +362,7 @@ def build_tile_lists_metal(uv, rxy, depth, valid, conic, opacity, W, H, tile,
         # each tile are exactly its nearest N -- the ones that dominate
         # front-to-back compositing. Off by default; see NEGATIVE_RESULTS.md.
         rank = (torch.arange(tile_sorted.numel(), device=device)
-                - offsets[:-1].gather(0, tile_sorted))
+                - offsets[:-1].gather(0, tile_sorted.long()))
         keep = rank < max_per_tile
         tile_sorted = tile_sorted[keep]
         gauss_sorted = gauss_sorted[keep]
