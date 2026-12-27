@@ -25,7 +25,10 @@ from a harness, and the two that did the most damage are now regression tests.
 - **Tile binning in Metal**, including an exact ellipse-vs-tile test that drops 38.7 % of
   tile-gaussian pairs while leaving the image bit-identical (gsplat's AccuTile, in-kernel).
 - **Rasterization** with threadgroup-cooperative attribute staging and simdgroup-aggregated
-  gradient atomics (32 lanes → 1 atomic).
+  gradient atomics (32 lanes → 1 atomic). The backward runs two simdgroups per 16×16 tile, four
+  pixels per lane, so it reduces once per 8×16 column a gaussian reaches rather than once per 8×4
+  block, and starts at the furthest pixel the forward used (both after fastgs, as ported to Metal
+  in LichtFeld Studio).
 - **SSIM entirely in Metal** — stack construction, both separable blur passes and the tail. The
   symmetric gaussian is self-adjoint, so one kernel serves the forward and both adjoint passes.
 - **Adam in one pass** instead of torch's five, at the measured memory-bandwidth floor.

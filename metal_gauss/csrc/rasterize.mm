@@ -158,7 +158,11 @@ std::vector<torch::Tensor> rasterize_backward(
     int64_t W, int64_t H, int64_t tile, int64_t tiles_x,
     bool want_absgrad)
 {
-    id<MTLComputePipelineState> p = tilePso("rasterize_backward", tile);
+    // Tile 16, the default and what training uses, has a kernel of its own:
+    // two simdgroups per tile, four pixels per lane (rasterize_backward_t16w).
+    const bool wide = (tile == 16);
+    id<MTLComputePipelineState> p = wide ? pso("rasterize_backward_t16w")
+                                         : tilePso("rasterize_backward", tile);
     auto fopt = torch::TensorOptions().dtype(torch::kFloat).device(uv.device());
     const int64_t N = uv.size(0);
     auto d_uv      = torch::zeros({N, 2}, fopt);
@@ -190,8 +194,14 @@ std::vector<torch::Tensor> rasterize_backward(
             SETBUF(enc, d_absuv, 15);
             uint wa = want_absgrad ? 1u : 0u;
             [enc setBytes:&wa length:sizeof(wa) atIndex:16];
-            [enc dispatchThreads:MTLSizeMake(W, H, 1)
-              threadsPerThreadgroup:MTLSizeMake(tile, tile, 1)];
+            if (wide) {
+                const int64_t tiles_y = (H + tile - 1) / tile;
+                [enc dispatchThreadgroups:MTLSizeMake(tiles_x, tiles_y, 1)
+                    threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+            } else {
+                [enc dispatchThreads:MTLSizeMake(W, H, 1)
+                  threadsPerThreadgroup:MTLSizeMake(tile, tile, 1)];
+            }
             [enc endEncoding];
             torch::mps::commit();
         });
