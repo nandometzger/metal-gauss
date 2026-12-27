@@ -453,7 +453,7 @@ upper bound — use it to compare phases, not to predict wall-clock.
   50-step startup profile took 5.5–5.9 s right after an hour of training, and 4.0–4.2 s after five
   idle minutes. A sweep keeps the machine loaded for hours, so its rows sit nearer the first
   figure, and every implementation in it shares that. Rows written before 2026-12-27 don't record
-  the model.
+  the model; the maintainer confirms they all came from this same machine.
 - 7 k numbers are **not comparable to published 30 k numbers** — 5.1 dB apart.
 - `--antialias` is off by default; worth **+6.68 dB at 200 px** render resolution.
 - Selective Adam is **on** by default (`--no-selective-adam` turns it off): each step updates the
