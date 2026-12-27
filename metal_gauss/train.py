@@ -1064,7 +1064,7 @@ def _env() -> dict:
     """Which code ran, and on what: the running version (version.running_version,
     not the installed distribution's), the commit and dirty state of the
     checkout that holds this file if it is one (see _git_checkout_root),
-    torch, and the machine. torch is here because it changes
+    torch, and the machine and its chip. torch is here because it changes
     numerics, so a resume that crossed a torch upgrade says so."""
     root = _git_checkout_root(Path(__file__))
 
@@ -1077,10 +1077,21 @@ def _env() -> dict:
         except Exception:
             return None
 
+    def _sysctl(name):
+        try:
+            return subprocess.run(("sysctl", "-n", name), capture_output=True,
+                                  text=True, timeout=5).stdout.strip() or None
+        except Exception:
+            return None
+
+    # `machine` is arm64 on every Apple Silicon Mac; the chip says which one.
+    mem = _sysctl("hw.memsize")
     return {"version": running_version(), "git": _git("rev-parse", "--short", "HEAD"),
             "dirty": bool(_git("status", "--porcelain")),
             "torch": str(torch.__version__), "platform": platform.platform(),
-            "machine": platform.machine()}
+            "machine": platform.machine(), "chip": _sysctl("machdep.cpu.brand_string"),
+            "model": _sysctl("hw.model"),  # a fanless Air throttles on long runs
+            "memory_gb": round(int(mem) / 2**30) if mem and mem.isdigit() else None}
 
 
 def _run_report(args, log, wall_s, active, preview_s: float = 0.0, paused_s: float = 0.0,

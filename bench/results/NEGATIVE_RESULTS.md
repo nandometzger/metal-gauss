@@ -33,7 +33,7 @@ speed came from schedules (coarse-to-fine resolution) and capacity, both of whic
 `--max-per-tile` stays in `build_tile_lists_metal`, off by default, because it is the honest way
 to have asked the question and would matter on far denser scenes.
 
-### The fast end is lost to startup cost, not to throughput
+### The fast end was lost to startup cost, not to throughput (resolved)
 
 msplat owns every wall-clock budget under ~0.3 min on lego. Two probes into why.
 
@@ -65,16 +65,15 @@ gives +0.14 dB, against +8.01 dB on mic. A threshold set from lego alone would
 have been placed at 200 and left most of the gain on the table. The single
 regression is hotdog at 500 steps, -0.66 dB.
 
-**The real limit is fixed startup, now measured** (`bench/startup_profile.py`,
-`bench/results/startup_warm.json`):
+**The real limit was fixed startup** (`bench/startup_profile.py`). As first measured:
 
 | | startup | train (50 steps) | total |
 |---|---:|---:|---:|
 | warm, 4 consecutive runs | 8.3-8.7 s | 5.5-5.6 s | ~14 s |
 | forced extension rebuild | 8.40 s | **17.6 s** | 26.0 s |
 
-Startup is 8.4 s and barely varies (0.4 s over four runs). It is Python and
-torch import plus scene load; it does not fall however few steps are asked for,
+Startup was 8.4 s and barely varied (0.4 s over four runs). It was Python and
+torch import plus scene load; it did not fall however few steps were asked for,
 against msplat's ~6 s total.
 
 Two things this corrected. The extension rebuild costs ~12 s but is paid **once
@@ -84,11 +83,32 @@ computed the cost from `startup_s` and duly reported it as -0.2 s, hiding a
 12 s effect. No sweep run ever paid a compile cost,
 so that is not why the first scene was slow.
 
-The consequence is that **the sub-0.3-minute regime is not a rasterizer
-problem at all** -- no kernel work can win it, because no kernel runs during
-the 13 s that decides it. The levers are a compiled-kernel cache, a lazier
-import graph, and a faster scene loader. None of them is a splatting
-optimisation, which is presumably why none was on the list.
+The conclusion then was that **the sub-0.3-minute regime is not a rasterizer
+problem at all**, because no kernel runs during the 13 s that decides it. The
+levers were a compiled-kernel cache, a lazier import graph, and a faster scene
+loader, none of them a splatting optimisation.
+
+**Re-measured on 2026-12-27** (`bench/results/startup_warm.json` and
+`startup_cold.json`: Apple M5 MacBook Air, macOS 27.0.1, torch 2.13, after five
+idle minutes):
+
+| | startup | train (50 steps) | total |
+|---|---:|---:|---:|
+| warm, 4 consecutive runs | 1.3 s | 2.7-2.9 s | 4.0-4.2 s |
+| forced extension rebuild | 1.3 s | 7.7 s | 9.0 s |
+
+Startup is now 1.3 s; msplat's shortest run, 500 steps, takes 4.1-4.5 s in total.
+The extension build costs 5 s, once. The old files record only `machine: arm64`, so how much of 8.4 s ->
+1.3 s is code and how much is the machine cannot be told apart. It is the
+reason `bench.provenance.env()` and the trainer's report now record the chip
+and the model.
+
+The conclusion no longer holds. With startup at 1.3 s, metal-gauss wins the short
+budgets outright. Re-run on one day for both, at 30 s it leads msplat by +3.7 dB
+on the 8-scene mean and wins 7 of 8 scenes; at 1 min, +4.9 dB and 8 of 8 (see
+"The short budgets, re-measured" in docs/BENCHMARKS.md). The scenes msplat still
+takes go to stock msplat's 2 000-step run, which finishes in 6-8 s at quarter
+resolution.
 
 ### Packing intersections msplat-style: measured ceiling 2.3%, rejected before building it
 
@@ -315,7 +335,7 @@ Every number below is from `bench/quick.py` on an idle machine.
 | **Smaller staged tile buffer (STAGE 256 -> 128)** | halve threadgroup memory from 11.0 to 5.5 KB to raise threadgroup residency above two | Appeared to win 23%, then measured **3% SLOWER** once the GPU clock ramp was controlled. See the bimodality section above | reverted |
 | **Cached `torch.arange` in binning** | torch.profiler put `aten::arange` at 11 ms/step across 6 calls | on/off measured **66.8 vs 66.0 ms** -- a wash. The intersection count changes every step, so the one arange that matters never hits the cache | reverted |
 
-| **Exact ellipse-vs-tile test in torch** (gsplat AccuTile, PR #927) | our tile bounds are the ellipse's axis-aligned box, so rotated/elongated gaussians claim corner tiles their ellipse never reaches | The work reduction is REAL and bit-exact: **37.5% of tile-gaussian pairs removed**, 9.88 -> 6.06 tiles per gaussian, image and alpha bit-identical. But in torch the test costs more than it saves -- binning **15.41 -> 30.02 ms** (+14.61 for the gathers and the quadratic minimisation) against raster fwd -2.28 and bwd -5.27, a net **+7 ms** | kept, default OFF; enable once binning is a kernel |
+| **Exact ellipse-vs-tile test in torch** (gsplat AccuTile, PR #927) | our tile bounds are the ellipse's axis-aligned box, so rotated/elongated gaussians claim corner tiles their ellipse never reaches | The work reduction is REAL and bit-exact: **37.5% of tile-gaussian pairs removed**, 9.88 -> 6.06 tiles per gaussian, image and alpha bit-identical. But in torch the test costs more than it saves -- binning **15.41 -> 30.02 ms** (+14.61 for the gathers and the quadratic minimisation) against raster fwd -2.28 and bwd -5.27, a net **+7 ms** | superseded: binning is now a Metal kernel with this test inside it, on by default. There it is nearly free: binning 12.82 -> 5.70 ms, raster bwd 29.65 -> 23.84 ms, 1.30x end-to-end, image bit-identical (`build_tile_lists_metal`) |
 
 | **Speedy-Splat soft/hard pruning** | their two biggest wins (3.14x and 6.71x overall), removing low-contribution gaussians during and after densification | **Does not apply to a fixed-budget MCMC trainer.** Measured on our own 10k room1 model: only **0.28%** of 600k gaussians sit below the rasteriser's 1/255 opacity cutoff. There is no dead weight to prune, because MCMC relocation already recycles it every 100 steps. Their gains come from 3DGS-ADC over-densifying; we cap the count by construction, and cutting further would be a capacity decision, not a free speedup | not applicable |
 

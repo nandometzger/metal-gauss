@@ -1,0 +1,97 @@
+{
+  "scene": "data/nerf_synthetic/mic",
+  "resolution": 800,
+  "msplat_variant": "stock",
+  "rows": [
+    {
+      "impl": "msplat",
+      "iters": 500,
+      "msplat_variant": "stock",
+      "ok": true,
+      "wall_s": 4.2,
+      "psnr": 13.1599,
+      "ssim": 0.87794,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 1000,
+      "msplat_variant": "stock",
+      "ok": true,
+      "wall_s": 7.0,
+      "psnr": 14.1449,
+      "ssim": 0.88494,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 2000,
+      "msplat_variant": "stock",
+      "ok": true,
+      "wall_s": 6.8,
+      "psnr": 22.0047,
+      "ssim": 0.92244,
+      "n_splats": 13386,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 4000,
+      "msplat_variant": "stock",
+      "ok": true,
+      "wall_s": 16.1,
+      "psnr": 20.3477,
+      "ssim": 0.93185,
+      "n_splats": 32843,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 7000,
+      "msplat_variant": "stock",
+      "ok": true,
+      "wall_s": 38.3,
+      "psnr": 22.2703,
+      "ssim": 0.95282,
+      "n_splats": 36558,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    }
+  ],
+  "machine": {
+    "torch": "2.13.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24,
+    "note": "stamped after the run, on the machine that ran it, on 2026-12-27"
+  },
+  "protocol": "bench/compare/pareto.py --resolution 800; one scene's three implementations interleaved; GPU idle otherwise"
+}

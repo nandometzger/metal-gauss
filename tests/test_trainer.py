@@ -507,3 +507,17 @@ def test_run_report_records_the_version_of_the_code_that_ran():
     want = tomllib.loads(pyproject.read_text())["project"]["version"]
     out = _run_report(argparse.Namespace(steps=10, budget=100), [], 1.0, 100)
     assert out["env"]["version"] == want
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="sysctl names are macOS's")
+def test_run_report_names_the_chip():
+    """`machine: arm64` is every Apple Silicon Mac. Benchmark rows come from this
+    report, and without the chip a September row and a December row could not
+    say whether a speedup was the code or the hardware (#67)."""
+    import argparse
+
+    from metal_gauss.train import _run_report
+
+    env = _run_report(argparse.Namespace(steps=10, budget=100), [], 1.0, 100)["env"]
+    assert env["chip"] and env["chip"].startswith("Apple"), env
+    assert env["memory_gb"] > 0 and env["model"]

@@ -1,0 +1,65 @@
+{
+  "scene": "data/nerf_synthetic/chair",
+  "resolution": 800,
+  "msplat_variant": "scaled",
+  "rows": [
+    {
+      "impl": "msplat",
+      "iters": 500,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 20.3,
+      "psnr": 15.4112,
+      "ssim": 0.85077,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 1000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 42.1,
+      "psnr": 20.0512,
+      "ssim": 0.86452,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 2000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 33.2,
+      "psnr": 22.4015,
+      "ssim": 0.9142,
+      "n_splats": 39914,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    }
+  ],
+  "machine": {
+    "torch": "2.13.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24,
+    "note": "stamped after the run, on the machine that ran it, on 2026-12-27"
+  },
+  "protocol": "bench/compare/pareto.py --resolution 800; one scene's three implementations interleaved; GPU idle otherwise"
+}

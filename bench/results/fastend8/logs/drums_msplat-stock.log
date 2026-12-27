@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.07 min        11.701 dB    100,000 splats
+  msplat         1000 b= auto    0.12 min        15.213 dB    100,000 splats
+  msplat         2000 b= auto    0.12 min        19.497 dB     16,624 splats
+
+-> bench/results/fastend8/drums_msplat-stock.json

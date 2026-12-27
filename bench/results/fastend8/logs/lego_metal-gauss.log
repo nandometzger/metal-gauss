@@ -1,0 +1,5 @@
+  metal-gauss     500 b=30k    0.17 min        20.490 dB     27,857 splats
+  metal-gauss    1000 b=100k    0.42 min        23.744 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.73 min        26.249 dB    100,000 splats
+
+-> bench/results/fastend8/lego_metal-gauss.json

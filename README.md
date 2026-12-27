@@ -101,8 +101,11 @@ a cheaper run of the same trainer. Whiskers are ±1 s.e.m. across the 8 scenes.*
 
 Good to know before reading too much into it:
 
-- One machine, an Apple M5 with 24 GB, with nothing else running. The same 2,000-step run took
-  57–68 s on an idle machine and 74–96 s with a browser open.
+- One machine, a fanless Apple M5 MacBook Air with 24 GB, with nothing else running. The same
+  2,000-step run took 57–68 s on an idle machine and 74–96 s with a browser open.
+- The table is from an older sweep: metal-gauss measured in September, the others in August.
+  Re-run on one day in December, metal-gauss leads msplat by 3.7 dB at 30 s and 4.9 dB at
+  1 min, up from 1.7 and 3.9 dB here.
 - msplat is 1.3–1.8× faster per step. metal-gauss still reaches better quality in the same time.
 - These are 7k-step numbers, not comparable to published 30k-step results.
 

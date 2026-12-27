@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.36 min        12.124 dB    100,000 splats
+  msplat         1000 b= auto    0.76 min        14.209 dB    100,000 splats
+  msplat         2000 b= auto    0.57 min        13.050 dB     48,675 splats
+
+-> bench/results/fastend8/materials_msplat-scaled.json

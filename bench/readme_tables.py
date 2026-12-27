@@ -281,6 +281,64 @@ def table_budget(fn: str = "sweep8") -> str:
     return "\n".join(out)
 
 
+def _best_per_scene(root, scenes, impls, seconds):
+    """The best PSNR each scene reaches in `seconds`, None where nothing finished."""
+    import json as _json
+    per = []
+    for sc in scenes:
+        cand = []
+        for i in impls:
+            f = root / f"{sc}_{i}.json"
+            if f.exists():
+                cand += [r["psnr"] for r in _json.loads(f.read_text())["rows"]
+                         if r.get("ok") and r.get("psnr") is not None and r["wall_s"] <= seconds]
+        per.append(max(cand) if cand else None)
+    return per
+
+
+def _mean_or_none(per):
+    return None if None in per else sum(per) / len(per)
+
+
+def table_fastend(fn: str = "fastend8", was: str = "sweep8") -> str:
+    """The short budgets, re-measured for metal-gauss and msplat on one day (#67).
+
+    Only the rungs that can finish inside a minute were re-run, so this covers
+    budgets up to 1 min and nothing longer. Next to each number is what the
+    sweep behind the README's budget table gave for the same budget: its
+    metal-gauss rows are from 2026-09-05, its msplat rows from August.
+    """
+    import json as _json
+    root, old = RESULTS / fn, RESULTS / was
+    scenes = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
+    mg, ms = ["metal-gauss"], ["msplat-stock", "msplat-scaled"]
+    fmt = lambda v: "—" if v is None else f"{v:.1f}"
+    out = ["| you have | metal-gauss | msplat | margin | scenes metal-gauss wins |",
+           "|---|---:|---:|---:|---:|"]
+    for b in (15, 30, 45, 60):
+        a, m = _best_per_scene(root, scenes, mg, b), _best_per_scene(root, scenes, ms, b)
+        a0, m0 = (_mean_or_none(_best_per_scene(old, scenes, i, b)) for i in (mg, ms))
+        won = sum(1 for x, y in zip(a, m) if x is not None and (y is None or x > y))
+        am, mm = _mean_or_none(a), _mean_or_none(m)
+        margin = "—" if None in (am, mm) else f"{am - mm:+.1f} dB"
+        label = f"{b} s" if b < 60 else "1 min"
+        out.append(f"| {label} | {fmt(am)} ({fmt(a0)}) | {fmt(mm)} ({fmt(m0)}) | {margin} | {won}/8 |")
+    stamps = [_json.loads(f.read_text()).get("machine") or {}
+              for sc in scenes for f in sorted(root.glob(f"{sc}_*.json"))]
+    where = sorted({f"{e.get('chip') or '?'} ({e.get('model') or '?'}, {e.get('memory_gb') or '?'} GB), "
+                    f"macOS {(e.get('platform') or '?-?').split('-')[1]}, torch {e.get('torch') or '?'}"
+                    for e in stamps})
+    builds = sorted({r["build"]["version"] for sc in scenes for f in sorted(root.glob(f"{sc}_*.json"))
+                     for r in _json.loads(f.read_text())["rows"] if r.get("build")})
+    out += ["", f"*Best 8-scene-mean PSNR within each budget, msplat taking its better variant; "
+                f"the README table's number for the same budget in brackets (metal-gauss measured "
+                f"2026-09-05, msplat in August). Every metal-gauss and "
+                f"msplat rung that can finish inside a minute, re-run on one machine on one "
+                f"day: {'; '.join(where)}; msplat {', '.join(builds) or '?'}. "
+                f"From `bench/results/{fn}/`.*"]
+    return "\n".join(out)
+
+
 def table_pareto_scenes(fn: str = "sweep8") -> str:
     """The competitor front averaged over all 8 NeRF-synthetic scenes.
 
@@ -490,11 +548,13 @@ TARGETS = {
     "spirula": "docs/BENCHMARKS.md",
     "pareto-scenes": "docs/BENCHMARKS.md",
     "budget": "README.md",
+    "fastend": "docs/BENCHMARKS.md",
     # README shows the forest plot; the exact CIs live in the detailed doc.
     "margin": "docs/BENCHMARKS.md",
 }
 
 TABLES = {
+    "fastend": table_fastend,
     "nerf-synthetic": table_nerf_synthetic,
     "mipnerf360": table_mipnerf360,
     "pareto": table_pareto,
