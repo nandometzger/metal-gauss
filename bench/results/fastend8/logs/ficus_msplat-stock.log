@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.07 min        13.758 dB    100,000 splats
+  msplat         1000 b= auto    0.12 min        14.763 dB    100,000 splats
+  msplat         2000 b= auto    0.10 min        17.221 dB      3,664 splats
+
+-> bench/results/fastend8/ficus_msplat-stock.json

@@ -1,0 +1,5 @@
+  metal-gauss     500 b=30k    0.15 min        21.333 dB     27,857 splats
+  metal-gauss    1000 b=100k    0.48 min        19.461 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.77 min        24.163 dB    100,000 splats
+
+-> bench/results/fastend8/ficus_metal-gauss.json

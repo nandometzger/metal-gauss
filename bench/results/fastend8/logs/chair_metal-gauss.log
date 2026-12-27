@@ -1,0 +1,5 @@
+  metal-gauss     500 b=30k    0.16 min        22.215 dB     27,857 splats
+  metal-gauss    1000 b=100k    0.46 min        21.717 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.79 min        26.627 dB    100,000 splats
+
+-> bench/results/fastend8/chair_metal-gauss.json

@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.07 min        12.110 dB    100,000 splats
+  msplat         1000 b= auto    0.12 min        13.553 dB    100,000 splats
+  msplat         2000 b= auto    0.13 min        21.608 dB     21,601 splats
+
+-> bench/results/fastend8/hotdog_msplat-stock.json

@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.30 min        13.486 dB    100,000 splats
+  msplat         1000 b= auto    0.65 min        16.812 dB    100,000 splats
+  msplat         2000 b= auto    0.58 min        20.624 dB     53,380 splats
+
+-> bench/results/fastend8/mic_msplat-scaled.json

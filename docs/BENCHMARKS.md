@@ -119,6 +119,44 @@ These are the numbers behind the plot.
 *Per-scene difference across all 8 scenes, 95% CI from Student-t (df 7). A CI containing zero means the quality margin at that point is not resolved by 8 scenes, whatever the mean says.*
 <!-- END:margin -->
 
+## The short budgets, re-measured
+
+The README's budget table comes from an earlier sweep: its metal-gauss rows were measured on
+2026-09-05, its msplat rows in August. On 2026-12-27 the rungs that can finish
+inside a minute were run again, for metal-gauss and both msplat variants, on one machine on one
+day, with the three implementations interleaved within each scene. That is 500, 1 000 and
+2 000 steps for metal-gauss and scaled msplat, plus stock msplat's 4 000 and 7 000. Brush and
+spirula were not re-run; at these budgets they trail by 7 dB or more.
+
+<!-- BEGIN:fastend -->
+| you have | metal-gauss | msplat | margin | scenes metal-gauss wins |
+|---|---:|---:|---:|---:|
+| 15 s | 21.5 (—) | 19.7 (19.9) | +1.8 dB | 6/8 |
+| 30 s | 23.5 (21.6) | 19.8 (19.9) | +3.7 dB | 7/8 |
+| 45 s | 24.8 (23.5) | 20.7 (20.2) | +4.1 dB | 7/8 |
+| 1 min | 26.3 (24.7) | 21.5 (20.8) | +4.9 dB | 8/8 |
+
+*Best 8-scene-mean PSNR within each budget, msplat taking its better variant; the README table's number for the same budget in brackets (metal-gauss measured 2026-09-05, msplat in August). Every metal-gauss and msplat rung that can finish inside a minute, re-run on one machine on one day: Apple M5 (Mac17,3, 24 GB), macOS 27.0.1, torch 2.13.0; msplat 1.1.4. From `bench/results/fastend8/`.*
+<!-- END:fastend -->
+
+What changed:
+
+- **Both got faster, and not only from code.** msplat's rungs run 20–26 % faster than its
+  August rows, and metal-gauss's 26–29 % faster than its September rows. The machine changed in
+  between (macOS 26.6 → 27.0.1). The August rows don't record which msplat build ran: the binary
+  lived in `/tmp` and is gone. So neither speedup can be split cleanly into code and machine.
+  Quality at each rung is unchanged for both, within ±0.3 dB on the 8-scene mean.
+- **metal-gauss gains at every short budget.** Its 1 000-step rung now finishes inside 30 s
+  (25–29 s) and its 2 000-step rung inside 45 s (41–51 s), so each budget reaches a longer run.
+- **msplat still takes a few scenes.** Stock msplat's 2 000-step run, 6–8 s at quarter
+  resolution, wins lego and drums at 15 s and chair at 30 and 45 s. At 1 min metal-gauss wins all
+  eight.
+
+This ran as one long session on a fanless MacBook Air, so its wall-clock numbers are
+sustained-load numbers. Comparing them is fair, since every implementation ran under
+the same load. Read on their own, they understate what a cool machine does: see
+[Caveats](#caveats).
+
 ## The full 8-scene ladder
 
 Every implementation at every rung, sorted by wall-clock. The README carries the compact
@@ -395,12 +433,15 @@ upper bound — use it to compare phases, not to predict wall-clock.
 
 ## Caveats
 
-- msplat is **1.3–1.8× faster per step**. Our fixed startup at that end was ~8.4 s and is now
-  **~3 s**: 6.1 s of it was decoding PNGs, and 4.1 s of that decoded the 200 held-out views a run
-  without evaluation never reads. The metal-gauss rows of the README's budget table were
-  re-measured after that change; the competitor rows were not, and predate it.
-- That re-measurement moves the **1 min** budget by +0.5 dB and nothing else — and **do not lean on
-  that +0.5 dB**. It comes from three scenes whose 2 000-iteration rung cleared 60 s by 0.5, 0.9 and
+- msplat is **1.3–1.8× faster per step**. Our fixed startup was ~8.4 s, fell to ~3 s on
+  2026-09-05 and is **1.3 s** now (`bench/results/startup_warm.json`). Of the 8.4 s, 6.1 s was
+  decoding PNGs, and 4.1 s of that decoded the 200 held-out views a run without evaluation never
+  reads. The metal-gauss rows of the README's budget table were re-measured after the September
+  change; its competitor rows were not, and predate it. The short budgets were re-measured for
+  metal-gauss and msplat together on 2026-12-27: see
+  [The short budgets, re-measured](#the-short-budgets-re-measured).
+- The September re-measurement moved the **1 min** budget by +0.5 dB and nothing else, and
+  **do not lean on that +0.5 dB**. It comes from three scenes whose 2 000-iteration rung cleared 60 s by 0.5, 0.9 and
   2.2 s; re-measured later the same day against a machine also driving a desktop, none of the eight
   cleared it. The rung boundary, not the loader, decides that row. What is solid is the saving
   itself: ~4 s, visible at the 500 rung (median −4.4 s over 8 scenes, every scene negative) and
@@ -408,6 +449,11 @@ upper bound — use it to compare phases, not to predict wall-clock.
 - Wall-clock rows need a machine that is not also drawing a screen. The same 2 000-iteration rung
   measured 57–68 s on an idle machine and 74–96 s while a browser was open. `require_gpu_exclusive()`
   catches a second trainer, not a compositor.
+- On a fanless machine, wall-clock rows also need it cool. On this MacBook Air (Mac17,3), the
+  50-step startup profile took 5.5–5.9 s right after an hour of training, and 4.0–4.2 s after five
+  idle minutes. A sweep keeps the machine loaded for hours, so its rows sit nearer the first
+  figure, and every implementation in it shares that. Rows written before 2026-12-27 don't record
+  the model.
 - 7 k numbers are **not comparable to published 30 k numbers** — 5.1 dB apart.
 - `--antialias` is off by default; worth **+6.68 dB at 200 px** render resolution.
 - Selective Adam is **on** by default (`--no-selective-adam` turns it off): each step updates the
