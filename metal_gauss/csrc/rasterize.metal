@@ -236,21 +236,32 @@ kernel void rasterize_backward(
     threadgroup float3 s_col[STAGE];
     threadgroup uint   s_live[STAGE];             // see live_simdgroups
     threadgroup float4 s_sgrect[MAX_SIMDGROUPS];
+    threadgroup int    s_sgstop[MAX_SIMDGROUPS];
 
-    // Published before the loop; the barrier at the top of the first batch
-    // orders it before any staging thread reads it.
+    // Where the reverse walk starts. No lane blended anything at or past its
+    // own stop, so the entries past the furthest stop in the tile contributed
+    // nothing: zero gradient, T and the suffixes unchanged. Walking them anyway
+    // cost the staging loads, the cull and nine simd_sums each. On a trained
+    // 600k lego at 800x800, 10.7% of entries lie past their tile's furthest
+    // stop and 17.6% of (entry, simdgroup) pairs past their simdgroup's
+    // (fastgs and LichtFeld's backward start from the same bound).
+    const int sg_stop = simd_max(my_stop);
     const float4 my_rect = float4(simd_min(px.x), simd_max(px.x),
                                   simd_min(px.y), simd_max(px.y));
-    if (simd_lane == 0) s_sgrect[sg] = my_rect;
+    if (simd_lane == 0) { s_sgrect[sg] = my_rect; s_sgstop[sg] = sg_stop; }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    int walk_end = start;
+    for (uint k = 0; k < nsg; ++k) walk_end = max(walk_end, s_sgstop[k]);
+    walk_end = min(walk_end, end);
 
     float  T = inimg ? final_T[o] : 1.0f;
     float3 suffix = float3(0.0f);
     float  suffix_a = 0.0f;
 
-    const int nbatch = (end - start + STAGE - 1) / STAGE;
+    const int nbatch = (walk_end - start + STAGE - 1) / STAGE;
     for (int bi = nbatch - 1; bi >= 0; --bi) {
         const int base = start + bi * STAGE;
-        const int n = min(STAGE, end - base);
+        const int n = min(STAGE, walk_end - base);
         threadgroup_barrier(mem_flags::mem_threadgroup);
         for (int t = int(lane); t < n; t += int(tgs.x * tgs.y)) {
             const int g = gauss_ids[base + t];
@@ -269,6 +280,7 @@ kernel void rasterize_backward(
             // the suffixes and contributed only zeros.
             if (((s_live[j] >> sg) & 1u) == 0u) continue;
             const int i = base + j;
+            if (i >= sg_stop) continue;              // simdgroup-uniform too
             const float2 d = px - s_uv[j];
             const float3 c = s_conic[j];
             const float power = -0.5f * (c.x * d.x * d.x + 2.0f * c.y * d.x * d.y

@@ -202,6 +202,59 @@ def test_metal_matches_reference_at_every_tile_size(tile):
         assert rel < 5e-2, f"tile {tile}: {name} relative grad error {rel:.3e}"
 
 
+def walled_scene(requires_grad=False):
+    """An opaque wall in front of a random scene, its edge on a diagonal.
+
+    Behind the wall every pixel saturates and the forward stops early; beside
+    it nothing does. A tile on the diagonal holds both kinds of pixel, so its
+    32-pixel groups stop at different list positions. The backward has to give
+    the same gradients wherever it starts its reverse walk."""
+    m, q, s, o, c = scene(n=300, seed=23)
+    g = torch.linspace(-2.4, 2.4, 25)
+    yy, xx = torch.meshgrid(g, g, indexing="ij")
+    keep = (xx < 0.4 * yy).flatten()                 # the diagonal edge
+    layers = []
+    for z in (3.0, 3.1, 3.2):
+        layers.append(torch.stack([xx.flatten()[keep], yy.flatten()[keep],
+                                   torch.full((int(keep.sum()),), z)], 1))
+    wall = torch.cat(layers).to(m.device)
+    nw = wall.shape[0]
+    m = torch.cat([wall, m])
+    q = torch.cat([torch.tensor([[1.0, 0, 0, 0]], device=q.device).expand(nw, 4), q])
+    s = torch.cat([torch.full((nw, 3), 0.12, device=s.device), s])
+    o = torch.cat([torch.full((nw,), 0.97, device=o.device), o])
+    c = torch.cat([torch.rand(nw, 3, generator=torch.Generator().manual_seed(5)).to(c.device), c])
+    if requires_grad:
+        for t in (m, q, s, o, c):
+            t.requires_grad_(True)
+    return m, q, s, o, c
+
+
+def test_metal_gradients_match_reference_where_the_forward_stops_early():
+    W, H = 96, 64
+    K, vm = intrinsics(W, H).to("mps"), torch.eye(4, device="mps")
+
+    out, grads = {}, {}
+    for backend in ("torch_ref", "metal"):
+        m, q, s, o, c = walled_scene(requires_grad=True)
+        rgb, alpha, _ = render(m, q, s, o, None, K, vm, W, H, colors=c, backend=backend)
+        (rgb.square().mean() + 0.1 * alpha.square().mean()).backward()
+        out[backend] = alpha.detach().cpu()
+        grads[backend] = {k: v.grad.detach().cpu() for k, v in
+                          dict(means=m, quats=q, scales=s, opacities=o, colors=c).items()}
+
+    # Not vacuous: part of the frame saturates (the forward stopped there) and
+    # part does not.
+    a = out["metal"]
+    assert (a > 1 - 1e-4).float().mean() > 0.3, "the wall does not saturate the frame"
+    assert (a < 0.99).float().mean() > 0.1, "the whole frame saturates"
+    for name, ref in grads["torch_ref"].items():
+        got = grads["metal"][name]
+        rel = (ref - got).abs().max() / ref.abs().max().clamp_min(1e-8)
+        # 7e-4 at most when this was written; the margin is for float order.
+        assert rel < 1e-2, f"{name}: relative grad error {rel:.3e}"
+
+
 def test_metal_refuses_a_tile_the_gpu_cannot_dispatch():
     """A threadgroup over the pipeline's limit is dropped by Metal without an
     error, so the image and every gradient come back as zeros. One tile is one
