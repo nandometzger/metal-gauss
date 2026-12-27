@@ -336,3 +336,26 @@ def test_convert_writes_either_way(tmp_path, capsys):
     assert "100 splats" in capsys.readouterr().err
     with pytest.raises(SystemExit, match="same file"):
         main([str(tmp_path / "a.spz"), str(tmp_path / "a.spz")])
+
+
+def test_convert_reports_small_file_sizes(tmp_path, capsys):
+    from metal_gauss.convert import main
+
+    dst = tmp_path / "scene.spz"
+    main([str(DATA / "input_deg3.ply"), str(dst)])
+    # Compressed size can vary with the zlib version.
+    assert f"12.8 kB -> {dst.stat().st_size / 1000:.1f} kB" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("size, expected", [
+    (0, "0 B"),
+    (999, "999 B"),
+    (1_000, "1.0 kB"),
+    (1_000_000, "1.0 MB"),
+    (141_600_000, "141.6 MB"),
+    (1_000_000_000, "1.0 GB"),
+])
+def test_convert_size_units(size, expected):
+    from metal_gauss.convert import _format_size
+
+    assert _format_size(size) == expected
