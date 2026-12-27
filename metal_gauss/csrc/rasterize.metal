@@ -352,6 +352,205 @@ kernel void rasterize_backward(
 }
 
 
+// The backward at tile 16 with two simdgroups per tile instead of eight.
+//
+// What the backward spends most on is per (entry, simdgroup): nine simd_sums
+// and up to nine atomics, about 9 of its 22 ms on a trained 600k lego at
+// 800x800. A tile entry reaches 3.7 of the tile's eight 8x4 blocks on average
+// there (4.2 on room), and the kernel above reduces once per live block.
+// Here each lane shades four pixels, one per block of an 8x16 column, so a
+// simdgroup owns a whole column and reduces once per live COLUMN: 1.45
+// reductions per entry on lego, 39% of the above. The per-pixel arithmetic is
+// the same; a block no entry reaches is still skipped, per block.
+//
+// The layout is LichtFeld Studio's (fast_backward.metal, after fastgs): two
+// simdgroups per tile, each lane one pixel of four sub-tiles. Written here
+// against this file's own forward, cull and reduction.
+#define WSTAGE 64          // one staged entry per thread per batch
+
+// Bit by*2 + bx set when the ellipse reaches alpha 1/255 at any pixel centre
+// of block (bx, by): 8 wide, 4 high, clipped to the image. The margin absorbs
+// float rounding between this and the per-pixel test, as in live_simdgroups.
+inline uint live_blocks16(float2 mu, float3 c, float op, float ox, float oy,
+                          float W, float H)
+{
+    const float thr = 2.0f * log(max(255.0f * op, 1.0f));
+    const float thr_m = thr * 1.0001f + 1e-4f;
+    uint m = 0u;
+    for (uint by = 0; by < 4u; ++by) {
+        const float y0 = oy + float(by * 4u) + 0.5f, y1 = min(y0 + 3.0f, H - 0.5f);
+        if (y0 > y1) break;
+        for (uint bx = 0; bx < 2u; ++bx) {
+            const float x0 = ox + float(bx * 8u) + 0.5f, x1 = min(x0 + 7.0f, W - 0.5f);
+            if (x0 > x1) continue;
+            if (min_q_over_rect(mu, c, x0, x1, y0, y1) < thr_m) m |= 1u << (by * 2u + bx);
+        }
+    }
+    return m;
+}
+
+[[max_total_threads_per_threadgroup(64)]]
+kernel void rasterize_backward_t16w(
+    device const float2*  uv            [[buffer(0)]],
+    device const packed_float3* conic   [[buffer(1)]],
+    device const float*   opacity       [[buffer(2)]],
+    device const packed_float3* color   [[buffer(3)]],
+    device const int*     gauss_ids     [[buffer(4)]],
+    device const int*     tile_offsets  [[buffer(5)]],
+    device const float*   final_T       [[buffer(6)]],
+    device const int*     n_contrib     [[buffer(7)]],
+    device const packed_float3* grad_rgb [[buffer(8)]],
+    device const float*   grad_alpha    [[buffer(9)]],
+    device atomic_float*  d_uv          [[buffer(10)]],
+    device atomic_float*  d_conic       [[buffer(11)]],
+    device atomic_float*  d_opacity     [[buffer(12)]],
+    device atomic_float*  d_color       [[buffer(13)]],
+    constant uint4&       dims          [[buffer(14)]],
+    device atomic_float*  d_absuv       [[buffer(15)]],
+    constant uint&        want_absgrad  [[buffer(16)]],
+    uint2 tg   [[threadgroup_position_in_grid]],
+    uint  lane [[thread_index_in_threadgroup]],
+    uint  sg   [[simdgroup_index_in_threadgroup]],
+    uint  simd_lane [[thread_index_in_simdgroup]])
+{
+    const uint W = dims.x, H = dims.y, tiles_x = dims.w;
+    const uint tile_id = tg.y * tiles_x + tg.x;
+    const int  start = tile_offsets[tile_id];
+    const int  end   = tile_offsets[tile_id + 1];
+    const float ox = float(tg.x * 16u), oy = float(tg.y * 16u);
+
+    // Pixel k of this lane: column sg of the tile, row (simd_lane >> 3) of block k.
+    const uint x = tg.x * 16u + sg * 8u + (simd_lane & 7u);
+    const float px_x = float(x) + 0.5f;
+    float  py[4], T[4], suffix_a[4], dL_da[4];
+    float3 suffix[4], dL_drgb[4];
+    int    stop[4];
+    bool   inimg[4];
+    int    my_stop = start;
+    for (uint k = 0; k < 4u; ++k) {
+        const uint y = tg.y * 16u + k * 4u + (simd_lane >> 3u);
+        inimg[k] = x < W && y < H;
+        const uint o = min(y, H - 1) * W + min(x, W - 1);
+        py[k] = float(y) + 0.5f;
+        T[k] = inimg[k] ? final_T[o] : 1.0f;
+        dL_drgb[k] = inimg[k] ? float3(grad_rgb[o]) : float3(0.0f);
+        dL_da[k] = inimg[k] ? grad_alpha[o] : 0.0f;
+        stop[k] = inimg[k] ? n_contrib[o] : start;
+        suffix[k] = float3(0.0f);
+        suffix_a[k] = 0.0f;
+        my_stop = max(my_stop, stop[k]);
+    }
+
+    threadgroup float2 s_uv[WSTAGE];
+    threadgroup float3 s_conic[WSTAGE];
+    threadgroup float  s_op[WSTAGE];
+    threadgroup float3 s_col[WSTAGE];
+    threadgroup uint   s_live[WSTAGE];
+    threadgroup int    s_sgstop[2];
+
+    // Start at the furthest forward stop, as the kernel above does.
+    const int sg_stop = simd_max(my_stop);
+    if (simd_lane == 0) s_sgstop[sg] = sg_stop;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const int walk_end = min(max(start, max(s_sgstop[0], s_sgstop[1])), end);
+    const uint col_bits = 0x55u << sg;          // blocks (bx = sg, by = 0..3)
+
+    const int nbatch = (walk_end - start + WSTAGE - 1) / WSTAGE;
+    for (int bi = nbatch - 1; bi >= 0; --bi) {
+        const int base = start + bi * WSTAGE;
+        const int n = min(WSTAGE, walk_end - base);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (int(lane) < n) {
+            const int g = gauss_ids[base + int(lane)];
+            const float2 mu = uv[g];
+            const float3 c = float3(conic[g]);
+            const float op = opacity[g];
+            s_uv[lane] = mu;
+            s_conic[lane] = c;
+            s_op[lane] = op;
+            s_col[lane] = float3(color[g]);
+            s_live[lane] = live_blocks16(mu, c, op, ox, oy, float(W), float(H));
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        for (int j = n - 1; j >= 0; --j) {
+            // Both tests are simdgroup-uniform, so the simd_sums below stay
+            // convergent. A skipped entry reached none of this column's
+            // pixels, or lies past every one of their stops.
+            const uint m = s_live[j] & col_bits;
+            if (m == 0u) continue;
+            const int i = base + j;
+            if (i >= sg_stop) continue;
+            const float2 mu = s_uv[j];
+            const float3 c = s_conic[j];
+            const float op = s_op[j];
+            const float3 col = s_col[j];
+
+            float3 dc = float3(0.0f);
+            float dux = 0, duy = 0, dcx = 0, dcy = 0, dcz = 0, dop = 0, dabs = 0;
+            for (uint k = 0; k < 4u; ++k) {
+                if (((m >> (2u * k + sg)) & 1u) == 0u) continue;   // uniform too
+                const float2 d = float2(px_x, py[k]) - mu;
+                const float power = -0.5f * (c.x * d.x * d.x + 2.0f * c.y * d.x * d.y
+                                             + c.z * d.y * d.y);
+                const float gauss = exp(min(power, 0.0f));
+                const float alpha_raw = op * gauss;
+                const bool clamped = alpha_raw > 0.999f;
+                const float alpha = min(0.999f, alpha_raw);
+                const bool active = inimg[k] && (i < stop[k]) && (power <= 0.0f)
+                                    && (alpha >= 1.0f / 255.0f);
+                if (active) {
+                    const float inv = 1.0f / max(1.0f - alpha, 1e-8f);
+                    T[k] = T[k] / max(1.0f - alpha, 1e-8f);
+                    const float w = alpha * T[k];
+                    dc += w * dL_drgb[k];
+                    const float dL_dalpha = dot(dL_drgb[k], T[k] * col - suffix[k] * inv)
+                                          + dL_da[k] * (T[k] - suffix_a[k] * inv);
+                    suffix[k]   += w * col;
+                    suffix_a[k] += w;
+                    if (!clamped) {
+                        dop += dL_dalpha * gauss;
+                        const float dL_dpower = dL_dalpha * op * gauss;
+                        const float ux = dL_dpower * (c.x * d.x + c.y * d.y);
+                        const float uy = dL_dpower * (c.y * d.x + c.z * d.y);
+                        dux += ux;
+                        duy += uy;
+                        dcx += dL_dpower * -0.5f * d.x * d.x;
+                        dcy += dL_dpower * -1.0f * d.x * d.y;
+                        dcz += dL_dpower * -0.5f * d.y * d.y;
+                        // absgrad: the magnitude per PIXEL, before any sum
+                        if (want_absgrad) dabs += sqrt(ux * ux + uy * uy);
+                    }
+                }
+            }
+
+            const float r_cx = simd_sum(dc.x), r_cy = simd_sum(dc.y), r_cz = simd_sum(dc.z);
+            const float r_ux = simd_sum(dux),  r_uy = simd_sum(duy);
+            const float r_k0 = simd_sum(dcx),  r_k1 = simd_sum(dcy), r_k2 = simd_sum(dcz);
+            const float r_op = simd_sum(dop);
+            float r_abs = 0.0f;
+            if (want_absgrad) r_abs = simd_sum(dabs);
+            if (simd_lane == 0 && (r_cx != 0 || r_cy != 0 || r_cz != 0 || r_ux != 0
+                                   || r_uy != 0 || r_k0 != 0 || r_k1 != 0 || r_k2 != 0
+                                   || r_op != 0)) {
+                const int g = gauss_ids[i];
+                atomic_fetch_add_explicit(&d_color[3*g+0], r_cx, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_color[3*g+1], r_cy, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_color[3*g+2], r_cz, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_uv[2*g+0], r_ux, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_uv[2*g+1], r_uy, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_conic[3*g+0], r_k0, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_conic[3*g+1], r_k1, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_conic[3*g+2], r_k2, memory_order_relaxed);
+                atomic_fetch_add_explicit(&d_opacity[g], r_op, memory_order_relaxed);
+                if (want_absgrad && r_abs != 0)
+                    atomic_fetch_add_explicit(&d_absuv[g], r_abs, memory_order_relaxed);
+            }
+        }
+    }
+}
+
+
 // ---------------------------------------------------------------------------
 // Pack per-intersection attributes into sorted, contiguous arrays.
 //
