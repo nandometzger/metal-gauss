@@ -953,20 +953,23 @@ def evaluate(p, scene: Scene, device: str, max_views: int | None = None,
     This used to default to the first 10 of 21 views, which biased every
     number we reported by up to ~0.5 dB depending on which views happened to
     be easy. Metrics get fixed before levers get credited.
+
+    The splats do not change between views, so they are activated once, by the
+    same `splat_batch` training draws with, and SH reaches the kernel as its
+    two split bands. Concatenating them inside the loop copied a (N,16,3)
+    tensor per view: 115 MB at 600k, for each of 200 NeRF-synthetic views (#22).
     """
+    a = len(p["means"]) if active is None else active
+    if "sh_dc" not in p:                 # one (N,16,3) tensor, not yet split for Adam
+        p = dict(p, sh_dc=p["sh"][:, :1].contiguous(), sh_rest=p["sh"][:, 1:].contiguous())
+    b = splat_batch(p, a, sh_degree, antialias, filter_3d)
     psnrs = []
     for v in (scene.heldout if max_views is None else scene.heldout[:max_views]):
         H, W = v.image.shape[:2]
-        a = len(p["means"]) if active is None else active
-        sh_full = torch.cat([p["sh_dc"], p["sh_rest"]], dim=1) if "sh_dc" in p else p["sh"]
-        sc_e = torch.exp(p["log_scales"][:a])
-        op_e = torch.sigmoid(p["logit_opac"][:a])
-        if filter_3d is not None:
-            sc_e, op_e = apply_3d_filter(sc_e, op_e, filter_3d[:a])
-        rgb, _, _ = render(p["means"][:a], p["quats"][:a], sc_e, op_e, sh_full[:a],
+        rgb, _, _ = render(b.means, b.quats, b.scales, b.opacities, b.sh,
                            v.K, v.viewmat, W, H,
-                           sh_degree=sh_degree, backend="metal", background=background,
-                           antialias=antialias)
+                           sh_degree=sh_degree, backend="metal", sh_rest=b.sh_rest,
+                           background=background, antialias=antialias)
         gt = v.image.to(device).float() / 255.0
         mse = ((rgb.clamp(0, 1) - gt) ** 2).mean().item()
         psnrs.append(-10 * math.log10(max(mse, 1e-10)))
