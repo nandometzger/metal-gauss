@@ -26,6 +26,29 @@ Measured on one machine: **Apple M5, 24 GB, macOS 26**. Every number traces to a
 > does matter is a large real capture: on room1 at 600 k, Adam drops 9.60 → 4.75 ms and a 10 k run
 > takes 21 % less wall time (head-to-head below). The step-profile table still shows dense Adam.
 
+## Who dominates whom
+
+Domination (faster **and** better) on PSNR / on PSNR+SSIM:
+[Brush](https://github.com/ArthurBrussee/brush) **48/48 · 48/48**,
+[spirula-studio](https://github.com/harry7557558/spirula-studio) **45/48 · 41/48**,
+[msplat](https://github.com/rayanht/msplat) **66/96 · 50/96**.
+
+## Watch it converge
+
+Four trainers, same seed cloud, each given the **same ~390 s**, running however many iterations fit.
+
+![Side-by-side convergence against wall-clock](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
+
+| | final PSNR | first 20 dB | first 24 dB | first 27 dB |
+|---|---:|---:|---:|---:|
+| **metal-gauss** (15 k it) | **33.26** | 19.4 s | **57.5 s** | **147.1 s** |
+| Brush (7 k it) | 24.82 | 105.6 s | 270.0 s | — |
+| spirula-studio (5.5 k it) | 24.31 | 147.8 s | 371.6 s | — |
+| msplat (19 k it) | 23.33 | **7.9 s** | 58.5 s | — |
+
+lego, panel at 400 px, metrics over 20 held-out views at 800 px. Build the interactive version with
+`python bench/compare/build_timelapse_page.py`.
+
 ## Apple-Silicon head-to-head
 
 Real capture, 162 images, COLMAP undistorted to PINHOLE so every implementation reads identical
@@ -72,7 +95,13 @@ current, provenanced comparison**. What those measurements did establish, and wh
 
 ## Paired margins with confidence intervals
 
-The README carries this as a forest plot; these are the numbers behind it.
+![Paired per-scene margin with 95% confidence intervals](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/bench/results/margin_forest.svg)
+
+Paired per scene, because every implementation ran the same 8 scenes. One interval crosses zero:
+our quality margin over spirula at 15 k is not resolved by 8 scenes, though the wall-clock margin
+there (6.0 min vs 28.4) is not in question.
+
+These are the numbers behind the plot.
 
 <!-- BEGIN:margin -->
 | vs | iters | mean Δ | 95% CI | scenes won |
@@ -363,6 +392,35 @@ upper bound — use it to compare phases, not to predict wall-clock.
 
 *600,000 gaussians @ 152×270. Phases separated by `mps.synchronize()`, so the total is an upper bound: compare phases with it, do not predict wall-clock. **`backward` is the whole autograd pass** — raster, projection/SH and loss backward together — not the raster backward alone. Built from `8065b0f`.*
 <!-- END:step-profile -->
+
+## Caveats
+
+- msplat is **1.3–1.8× faster per step**. Our fixed startup at that end was ~8.4 s and is now
+  **~3 s**: 6.1 s of it was decoding PNGs, and 4.1 s of that decoded the 200 held-out views a run
+  without evaluation never reads. The metal-gauss rows of the README's budget table were
+  re-measured after that change; the competitor rows were not, and predate it.
+- That re-measurement moves the **1 min** budget by +0.5 dB and nothing else — and **do not lean on
+  that +0.5 dB**. It comes from three scenes whose 2 000-iteration rung cleared 60 s by 0.5, 0.9 and
+  2.2 s; re-measured later the same day against a machine also driving a desktop, none of the eight
+  cleared it. The rung boundary, not the loader, decides that row. What is solid is the saving
+  itself: ~4 s, visible at the 500 rung (median −4.4 s over 8 scenes, every scene negative) and
+  invisible past ~2 000, where run-to-run spread is ±40 s.
+- Wall-clock rows need a machine that is not also drawing a screen. The same 2 000-iteration rung
+  measured 57–68 s on an idle machine and 74–96 s while a browser was open. `require_gpu_exclusive()`
+  catches a second trainer, not a compositor.
+- 7 k numbers are **not comparable to published 30 k numbers** — 5.1 dB apart.
+- `--antialias` is off by default; worth **+6.68 dB at 200 px** render resolution.
+- Selective Adam is **on** by default (`--no-selective-adam` turns it off): each step updates the
+  SH of only the gaussians the view sees. **−21 % wall** on room1 at 600 k splats, neutral on
+  NeRF-synthetic (+0.03 dB, same speed). Skipping geometry too cost 0.86 dB; see
+  [NEGATIVE_RESULTS](https://github.com/nandometzger/metal-gauss/blob/main/bench/results/NEGATIVE_RESULTS.md).
+- Run-to-run noise floors: ours **0.19 dB**, Brush **0.74**, spirula **0.15–1.27**, msplat **3.35**
+  (no seed flag).
+- `--budget` at 1 M splats: **+2.75 dB** lego, **+1.40** mic, **−0.20** ship, all at ~5× the time.
+- Mip-NeRF 360, all 9 real scenes at 7 k steps and 1 M splats: **26.33 dB, +0.73 over 3DGS at the
+  same 7 k** (8 of 9 scenes ahead). That is quality per step; on time, 9.3 min against the paper's
+  6.4 min on an A6000.
+  [Table](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#mip-nerf-360-all-9-scenes).
 
 ## 🔁 Reproducing
 
