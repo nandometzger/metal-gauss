@@ -180,6 +180,7 @@ def _load():
               + (_HERE / "csrc" / "rasterize.metal").read_text() + "\n"
               + (_HERE / "csrc" / "preprocess.metal").read_text() + "\n"
               + (_HERE / "csrc" / "adam.metal").read_text() + "\n"
+              + (_HERE / "csrc" / "mcmc.metal").read_text() + "\n"
               + (_HERE / "csrc" / "ssim.metal").read_text())
     return _ext
 

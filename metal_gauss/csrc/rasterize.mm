@@ -567,6 +567,44 @@ std::vector<torch::Tensor> bin_write(torch::Tensor uv, torch::Tensor rxy,
     return {keys, ids};
 }
 
+// MCMC exploration noise for the first n rows; see mcmc.metal. `eps` is the
+// caller's (n,3) standard-normal draw, so the random stream stays torch's.
+void mcmc_add_noise(torch::Tensor means, torch::Tensor quats, torch::Tensor log_scales,
+                    torch::Tensor logit_opac, torch::Tensor eps, int64_t n,
+                    double lr, double weight, double gate)
+{
+    for (auto& t : {means, quats, log_scales, logit_opac, eps}) checkMPS(t, "mcmc noise tensor");
+    for (auto& t : {means, quats, log_scales, logit_opac, eps})
+        TORCH_CHECK(t.scalar_type() == torch::kFloat, "mcmc_add_noise: tensors must be float32");
+    TORCH_CHECK(n >= 0 && means.size(0) >= n && quats.size(0) >= n && log_scales.size(0) >= n
+                && logit_opac.size(0) >= n && eps.size(0) >= n,
+                "mcmc_add_noise: every tensor needs at least n rows");
+    TORCH_CHECK(means.size(-1) == 3 && quats.size(-1) == 4 && log_scales.size(-1) == 3
+                && eps.size(-1) == 3, "mcmc_add_noise: means/log_scales/eps (N,3), quats (N,4)");
+    if (n == 0) return;
+
+    struct { uint n; float lr, weight, gate; } P = {
+        (uint)n, (float)lr, (float)weight, (float)gate,
+    };
+
+    @autoreleasepool {
+        dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            id<MTLComputePipelineState> ps = pso("mcmc_add_noise");
+            [enc setComputePipelineState:ps];
+            SETBUF(enc, means, 0); SETBUF(enc, quats, 1); SETBUF(enc, log_scales, 2);
+            SETBUF(enc, logit_opac, 3); SETBUF(enc, eps, 4);
+            [enc setBytes:&P length:sizeof(P) atIndex:5];
+            NSUInteger tg = MIN((NSUInteger)256, ps.maxTotalThreadsPerThreadgroup);
+            [enc dispatchThreads:MTLSizeMake((NSUInteger)n, 1, 1)
+              threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
+            [enc endEncoding];
+            torch::mps::commit();
+        });
+    }
+}
+
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("init", &init, "compile the Metal library from source");
     m.def("rasterize_forward", &rasterize_forward);
@@ -576,6 +614,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("preprocess_backward", &preprocess_backward);
     m.def("adam_step", &adam_step);
     m.def("adam_step_rows", &adam_step_rows);
+    m.def("mcmc_add_noise", &mcmc_add_noise);
     m.def("ssim_tail_forward", &ssim_tail_forward);
     m.def("ssim_tail_backward", &ssim_tail_backward);
     m.def("ssim_stack_blur_h", &ssim_stack_blur_h);

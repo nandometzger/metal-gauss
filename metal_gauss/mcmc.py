@@ -165,6 +165,30 @@ def add_noise(params: dict, lr_means: float, weight: float = 4e4,
               active: int | None = None, opacity_gate: float = 0.005) -> None:
     """SGLD-style exploration on the means of near-transparent gaussians.
 
+    On MPS this is one Metal kernel (csrc/mcmc.metal); elsewhere it is
+    `_add_noise_torch`, which defines it. At 600k splats on an M5 the torch
+    version takes 2.99 ms and the kernel 0.44 ms, every step (#64). The draw is
+    the same `torch.randn` either way; only float32 rounding differs.
+    """
+    means = params["means"]
+    n = means.shape[0] if active is None else active
+    if means.device.type != "mps" or means.dtype != torch.float32:
+        _add_noise_torch(params, lr_means, weight, active, opacity_gate)
+        return
+    if n == 0:
+        return
+    eps = torch.randn((n, 3), device=means.device, dtype=means.dtype)
+    from metal_gauss.metal_backend import _load
+
+    _load().mcmc_add_noise(means.detach(), params["quats"].detach(),
+                           params["log_scales"].detach(), params["logit_opac"].detach(),
+                           eps, n, float(lr_means), float(weight), float(opacity_gate))
+
+
+def _add_noise_torch(params: dict, lr_means: float, weight: float = 4e4,
+                     active: int | None = None, opacity_gate: float = 0.005) -> None:
+    """SGLD-style exploration on the means of near-transparent gaussians.
+
     Two fixes over the first version: the perturbation is drawn in the
     gaussian's own frame (rotated by its quaternion, scaled by its axes) so it
     explores along the shape rather than the world axes, and the amplitude is

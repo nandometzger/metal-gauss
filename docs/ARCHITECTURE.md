@@ -30,5 +30,5 @@ from a harness, and the two that did the most damage are now regression tests.
   symmetric gaussian is self-adjoint, so one kernel serves the forward and both adjoint passes.
 - **Adam in one pass** instead of torch's five, at the measured memory-bandwidth floor.
 - **MCMC densification** with gradient-targeted relocation, exact multiplicity correction and
-  Adam-moment resets.
+  Adam-moment resets. Its per-step exploration noise is one kernel instead of torch's ~15.
 - Metal compiles at **runtime** via `newLibraryWithSource` — hence no Xcode.
