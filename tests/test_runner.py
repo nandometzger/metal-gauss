@@ -388,3 +388,36 @@ def test_export_tag_has_no_variant_suffix_for_non_msplat():
     the `budget: 300000` mistake of recording a setting that had no effect."""
     from bench.compare.pareto import export_tag
     assert "stock" not in export_tag("lego", "brush", 7000, msplat_stock=True)
+
+
+# --------------------------------------------------------------------------
+# spirula's run folder. Its December builds moved the model from
+# step-NNNNNNNNN.ckpt/splat.ply to <name>/<name>.ply with the step count in
+# run.json, and a runner that only knew the old layout reported every finished
+# run as FAILED. Both layouts are read, and the step count still comes from
+# what spirula wrote rather than from the flag.
+# --------------------------------------------------------------------------
+
+def test_spirula_output_is_found_in_the_checkpoint_layout(tmp_path):
+    from bench.compare.run_spirula import find_output
+    ckpt = tmp_path / "lego_500" / "step-000000500.ckpt"
+    ckpt.mkdir(parents=True)
+    (ckpt / "splat.ply").write_bytes(b"")
+    assert find_output(tmp_path / "lego_500") == (ckpt / "splat.ply", 500)
+
+
+def test_spirula_output_is_found_in_the_run_json_layout(tmp_path):
+    from bench.compare.run_spirula import find_output
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "lego_500.ply").write_bytes(b"")
+    (run / "run.json").write_text(json.dumps({"status": "completed", "final_step": 480}))
+    assert find_output(run) == (run / "lego_500.ply", 480)
+
+
+def test_spirula_output_is_missing_when_no_model_was_written(tmp_path):
+    from bench.compare.run_spirula import find_output
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "run.json").write_text(json.dumps({"status": "failed", "final_step": 0}))
+    assert find_output(run) is None

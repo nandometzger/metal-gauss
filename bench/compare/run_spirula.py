@@ -39,6 +39,23 @@ BIN = Path(spirula_bin())
 RESULTS = ROOT / "bench" / "results"
 
 
+def find_output(run: Path) -> tuple[Path, int] | None:
+    """The model a run saved and the step spirula says it reached.
+
+    Builds up to September 2026 wrote step-NNNNNNNNN.ckpt/splat.ply; December
+    builds write <name>/<name>.ply and record final_step in run.json.
+    """
+    meta = run / "run.json"
+    if meta.exists():
+        ply = run / f"{run.name}.ply"
+        if ply.exists():
+            return ply, int(json.loads(meta.read_text())["final_step"])
+    plys = sorted(run.glob("**/splat.ply"))
+    if plys:
+        return plys[-1], int(plys[-1].parent.name.split("-")[-1].replace(".ckpt", ""))
+    return None
+
+
 def score(ply: Path, scene: Path, resolution: int) -> dict:
     js = ply.with_suffix(".score.json")
     p = subprocess.run(
@@ -97,17 +114,16 @@ def main() -> None:
         p = subprocess.run(cmd, capture_output=True, text=True)
         wall = time.perf_counter() - t0
 
-        plys = sorted((outdir / name).glob("**/splat.ply"))
-        if p.returncode != 0 or not plys:
+        found = find_output(outdir / name)
+        if p.returncode != 0 or found is None:
             tail = ((p.stderr or p.stdout).strip().splitlines() or ["?"])[-1]
             print(f"  spirula {n:>6}  FAILED  {tail[:110]}", flush=True)
             rows.append({"impl": "spirula", "iters": n, "ok": False,
                          "tail": tail[:400]})
             continue
-        ply = plys[-1]
         # Verify the run actually did the requested steps rather than trusting
-        # the flag -- the checkpoint name carries the resolved step count.
-        got = int(ply.parent.name.split("-")[-1].replace(".ckpt", ""))
+        # the flag: the step count comes from what spirula wrote.
+        ply, got = found
         cfg = {}
         cfgp = outdir / name / "config.json"
         if cfgp.exists():
