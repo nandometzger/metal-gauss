@@ -1,0 +1,113 @@
+{
+  "scene": "data/nerf_synthetic/mic",
+  "resolution": 800,
+  "msplat_variant": "scaled",
+  "rows": [
+    {
+      "impl": "brush",
+      "iters": 500,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 13.6,
+      "psnr": 14.165,
+      "ssim": 0.88193,
+      "n_splats": 10525,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    },
+    {
+      "impl": "brush",
+      "iters": 1000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 24.4,
+      "psnr": 14.97,
+      "ssim": 0.88768,
+      "n_splats": 10515,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    },
+    {
+      "impl": "brush",
+      "iters": 2000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 58.4,
+      "psnr": 16.8523,
+      "ssim": 0.90202,
+      "n_splats": 1574,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    },
+    {
+      "impl": "brush",
+      "iters": 4000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 140.6,
+      "psnr": 17.6458,
+      "ssim": 0.91609,
+      "n_splats": 2905,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    },
+    {
+      "impl": "brush",
+      "iters": 7000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 238.7,
+      "psnr": 19.4476,
+      "ssim": 0.93544,
+      "n_splats": 5511,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    },
+    {
+      "impl": "brush",
+      "iters": 15000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 529.4,
+      "psnr": 20.5096,
+      "ssim": 0.95413,
+      "n_splats": 14215,
+      "build": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      }
+    }
+  ],
+  "machine": {
+    "torch": "2.13.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24,
+    "note": "stamped after the run, on the machine that ran it, on 2026-12-28"
+  },
+  "protocol": "the command bench/compare/sweep8.py issues for this (scene, implementation), run again alone 2026-12-28 19:36-19:53 because a 35 s job from another session overlapped the first run; GPU idle otherwise"
+}

@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.18 min        21.044 dB    101,667 splats
+  msplat         7000 b= auto    1.94 min        21.670 dB    130,808 splats
+  msplat        15000 b= auto    4.66 min        20.032 dB    182,043 splats
+
+-> /tmp/sweep_dec/drums_msplat-scaled.json.tmp

@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.34 min        15.411 dB    100,000 splats
+  msplat         1000 b= auto    0.70 min        20.051 dB    100,000 splats
+  msplat         2000 b= auto    0.55 min        22.401 dB     39,914 splats
+
+-> bench/results/fastend8/chair_msplat-scaled.json

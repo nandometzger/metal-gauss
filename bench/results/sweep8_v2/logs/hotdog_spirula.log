@@ -1,0 +1,8 @@
+  spirula    500    0.24 min        28.411 dB    100,000 splats
+  spirula   1000    0.47 min        30.506 dB    118,275 splats
+  spirula   2000    0.96 min        34.620 dB    187,159 splats
+  spirula   4000    2.87 min        36.458 dB    503,838 splats
+  spirula   7000    6.86 min        37.327 dB  1,000,000 splats
+  spirula  15000   20.47 min        37.828 dB    996,573 splats
+
+-> /tmp/sweep_spw/hotdog_spirula.json.tmp

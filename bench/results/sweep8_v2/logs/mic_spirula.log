@@ -1,0 +1,8 @@
+  spirula    500    0.21 min        27.104 dB    100,000 splats
+  spirula   1000    0.40 min        28.433 dB    109,500 splats
+  spirula   2000    0.85 min        31.250 dB    134,183 splats
+  spirula   4000    1.93 min        33.941 dB    357,709 splats
+  spirula   7000    4.78 min        35.466 dB  1,000,000 splats
+  spirula  15000   15.79 min        36.412 dB    993,544 splats
+
+-> /tmp/sweep_spw/mic_spirula.json.tmp

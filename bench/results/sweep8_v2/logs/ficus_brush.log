@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.34 min        15.660 dB     12,037 splats
+  brush          1000 b= auto    0.61 min        16.218 dB     12,739 splats
+  brush          2000 b= auto    1.20 min        19.766 dB      5,332 splats
+  brush          4000 b= auto    2.40 min        21.709 dB      3,769 splats
+  brush          7000 b= auto    4.15 min        23.553 dB      8,882 splats
+  brush         15000 b= auto    8.96 min        25.689 dB     17,436 splats
+
+-> /tmp/sweep_comp/ficus_brush.json.tmp

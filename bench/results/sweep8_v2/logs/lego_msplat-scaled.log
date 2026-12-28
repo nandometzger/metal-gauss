@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.25 min        22.700 dB    122,382 splats
+  msplat         7000 b= auto    2.43 min        22.668 dB    166,807 splats
+  msplat        15000 b= auto    4.82 min        23.655 dB    191,010 splats
+
+-> /tmp/sweep_dec/lego_msplat-scaled.json.tmp

@@ -1,0 +1,8 @@
+  metal-gauss     500 b=30k    0.16 min        19.718 dB     27,857 splats
+  metal-gauss    1000 b=100k    0.36 min        20.329 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.60 min        23.230 dB    100,000 splats
+  metal-gauss    4000 b=100k    1.07 min        26.040 dB    100,000 splats
+  metal-gauss    7000 b=100k    1.82 min        27.937 dB    100,000 splats
+  metal-gauss   15000 b=100k    4.42 min        29.468 dB    100,000 splats
+
+-> /tmp/sweep_dec/materials_metal-gauss.json.tmp

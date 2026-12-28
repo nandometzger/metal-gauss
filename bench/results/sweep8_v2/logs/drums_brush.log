@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.35 min        13.044 dB     10,495 splats
+  brush          1000 b= auto    0.62 min        14.313 dB     10,494 splats
+  brush          2000 b= auto    1.20 min        16.259 dB      2,101 splats
+  brush          4000 b= auto    2.36 min        17.212 dB      3,209 splats
+  brush          7000 b= auto    4.15 min        18.095 dB      7,024 splats
+  brush         15000 b= auto    9.27 min        22.020 dB     26,955 splats
+
+-> /tmp/sweep_comp/drums_brush.json.tmp

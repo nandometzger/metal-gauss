@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.29 min        20.422 dB     94,837 splats
+  msplat         7000 b= auto    2.23 min        21.273 dB    118,355 splats
+  msplat        15000 b= auto    4.44 min        27.345 dB    111,530 splats
+
+-> /tmp/sweep_dec/hotdog_msplat-scaled.json.tmp

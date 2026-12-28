@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.34 min         9.703 dB     12,071 splats
+  brush          1000 b= auto    0.63 min        10.548 dB     13,340 splats
+  brush          2000 b= auto    1.21 min        16.577 dB     13,392 splats
+  brush          4000 b= auto    2.45 min        21.047 dB      8,671 splats
+  brush          7000 b= auto    4.39 min        24.055 dB     21,962 splats
+  brush         15000 b= auto   10.06 min        27.350 dB     50,951 splats
+
+-> /tmp/sweep_comp/materials_brush.json.tmp

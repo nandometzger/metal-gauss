@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.28 min        25.262 dB     75,212 splats
+  msplat         7000 b= auto    2.10 min        27.210 dB    123,161 splats
+  msplat        15000 b= auto    4.14 min        27.977 dB    137,417 splats
+
+-> /tmp/sweep_dec/chair_msplat-scaled.json.tmp

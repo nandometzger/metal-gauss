@@ -176,7 +176,7 @@ def table_pareto(fn: str = "pareto_all.json") -> str:
     return "\n".join(lines)
 
 
-def table_margin(fn: str = "sweep8") -> str:
+def table_margin(fn: str = "sweep8_v2") -> str:
     """Paired per-scene margin, metal-gauss minus each competitor.
 
     Paired is the point. Each implementation ran the SAME eight scenes, so the
@@ -227,7 +227,7 @@ def table_margin(fn: str = "sweep8") -> str:
     return "\n".join(out)
 
 
-def table_budget(fn: str = "sweep8") -> str:
+def table_budget(fn: str = "sweep8_v2") -> str:
     """Best 8-scene-mean PSNR reachable inside a given wall-clock budget.
 
     The full ladder (table_pareto_scenes) is 30 interleaved rows, which is
@@ -331,7 +331,7 @@ def table_fastend(fn: str = "fastend8", was: str = "sweep8") -> str:
     builds = sorted({r["build"]["version"] for sc in scenes for f in sorted(root.glob(f"{sc}_*.json"))
                      for r in _json.loads(f.read_text())["rows"] if r.get("build")})
     out += ["", f"*Best 8-scene-mean PSNR within each budget, msplat taking its better variant; "
-                f"the README table's number for the same budget in brackets (metal-gauss measured "
+                f"the older sweep's number for the same budget in brackets (metal-gauss measured "
                 f"2026-09-05, msplat in August). Every metal-gauss and "
                 f"msplat rung that can finish inside a minute, re-run on one machine on one "
                 f"day: {'; '.join(where)}; msplat {', '.join(builds) or '?'}. "
@@ -339,7 +339,7 @@ def table_fastend(fn: str = "fastend8", was: str = "sweep8") -> str:
     return "\n".join(out)
 
 
-def table_pareto_scenes(fn: str = "sweep8") -> str:
+def table_pareto_scenes(fn: str = "sweep8_v2") -> str:
     """The competitor front averaged over all 8 NeRF-synthetic scenes.
 
     This replaces a lego-only front. A single scene cannot separate an
@@ -424,8 +424,9 @@ def table_pareto_scenes(fn: str = "sweep8") -> str:
                         for k, v in tot.items())
             + ". Single runs per cell; noise floors differ per implementation "
               "AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, "
-              "spirula 0.15-1.27, Brush 0.74, msplat up to 3.35 -- msplat's "
-              "counts are indicative only.*"]
+              "Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative "
+              "only. spirula's (0.15-1.27) was measured before its background "
+              "fix and has not been measured again.*"]
     return "\n".join(out)
 
 
@@ -466,12 +467,11 @@ def table_spirula(fn: str = "pareto_lego_spirula.json") -> str:
     n = len(rows)
     lines += ["", f"*spirula-studio {d.get('spirula_version','?')}, `{d.get('preset','?')}` preset, "
                   f"shipped defaults (1M splat cap), same seed point cloud, one evaluator on the "
-                  f"official 200-view test split. **Single runs on one scene, superseded by "
-                  f"the 8-scene front in the README.** Kept because it is the only table here "
-                  f"carrying LPIPS. Read its 'holds the front' rows with the correction above in "
-                  f"mind: repeating lego gives spirula 33.02 and 31.74 (1.27 dB spread), and the "
-                  f"remaining gap is our 100k capacity default rather than its method. Dominated "
-                  f"at **{dom1}/{n}** on PSNR, **{dom3}/{n}** on PSNR+SSIM+LPIPS.*"]
+                  f"official 200-view test split. **Trained on a black background against "
+                  f"images composited over white. The same mistake cost the December build "
+                  f"3.3-13.5 dB per scene at 15,000 steps (see below). These numbers understate it and are kept only as the record of "
+                  f"what was published.** Dominated at **{dom1}/{n}** on PSNR, "
+                  f"**{dom3}/{n}** on PSNR+SSIM+LPIPS.*"]
     return "\n".join(lines)
 
 

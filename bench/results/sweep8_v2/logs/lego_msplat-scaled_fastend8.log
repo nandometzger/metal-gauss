@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.37 min        12.932 dB    100,000 splats
+  msplat         1000 b= auto    0.72 min        17.785 dB    100,000 splats
+  msplat         2000 b= auto    0.62 min        18.343 dB     65,576 splats
+
+-> bench/results/fastend8/lego_msplat-scaled.json

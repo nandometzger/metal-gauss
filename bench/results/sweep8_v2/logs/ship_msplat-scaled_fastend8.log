@@ -1,0 +1,5 @@
+  msplat          500 b= auto    0.37 min        11.603 dB    100,000 splats
+  msplat         1000 b= auto    0.71 min        16.991 dB    100,000 splats
+  msplat         2000 b= auto    0.67 min        15.461 dB     77,881 splats
+
+-> bench/results/fastend8/ship_msplat-scaled.json

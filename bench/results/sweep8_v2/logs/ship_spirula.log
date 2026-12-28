@@ -1,0 +1,8 @@
+  spirula    500    0.28 min        22.677 dB    100,000 splats
+  spirula   1000    0.55 min        25.052 dB    116,276 splats
+  spirula   2000    1.04 min        28.263 dB    184,406 splats
+  spirula   4000    2.86 min        30.055 dB    492,371 splats
+  spirula   7000    6.97 min        30.727 dB  1,000,000 splats
+  spirula  15000   20.20 min        30.724 dB    999,629 splats
+
+-> /tmp/sweep_spw/ship_spirula.json.tmp
