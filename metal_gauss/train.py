@@ -269,7 +269,24 @@ def split_sh(p: dict) -> dict:
     return p
 
 
+def lr_multipliers(step: int, steps: int, *, lr_scales: float,
+                   lr_scales_end: float | None, late_lr_scale: float,
+                   late_lr_start: float) -> dict[str, float]:
+    """The scales group's LR at `step`, and the late multiplier for every group.
+
+    The scales LR decays exponentially from `lr_scales` to `lr_scales_end`
+    (constant when that is None, as it always was). After `late_lr_start` of
+    the run every group is multiplied by `late_lr_scale` (1.0: no drop).
+    """
+    end = lr_scales if lr_scales_end is None else lr_scales_end
+    scales = lr_scales * (end / lr_scales) ** (step / max(steps, 1))
+    late = late_lr_scale if step > late_lr_start * steps else 1.0
+    return {"scales": scales, "late": late}
+
+
 def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
+                   lr_scales: float = 5e-3, lr_quats: float = 1e-3,
+                   lr_sh_dc: float = 2.5e-3,
                    sh_lr_div: float = 20.0, selective: bool = False,
                    selective_groups: str = "sh",
                    selective_steps: str = "global",
@@ -277,11 +294,11 @@ def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
                    lr_appearance: float = 1e-3):
     groups = [
         {"params": [p["means"]], "lr": lr_means0, "name": "means"},
-        {"params": [p["log_scales"]], "lr": 5e-3, "name": "scales"},
-        {"params": [p["quats"]], "lr": 1e-3, "name": "quats"},
+        {"params": [p["log_scales"]], "lr": lr_scales, "name": "scales"},
+        {"params": [p["quats"]], "lr": lr_quats, "name": "quats"},
         {"params": [p["logit_opac"]], "lr": lr_opac, "name": "opac"},
-        {"params": [p["sh_dc"]], "lr": 2.5e-3, "name": "sh_dc"},
-        {"params": [p["sh_rest"]], "lr": 2.5e-3 / sh_lr_div, "name": "sh_rest"},
+        {"params": [p["sh_dc"]], "lr": lr_sh_dc, "name": "sh_dc"},
+        {"params": [p["sh_rest"]], "lr": lr_sh_dc / sh_lr_div, "name": "sh_rest"},
     ]
     if appearance is not None:
         # One row per training image, not per Gaussian: SelectiveAdam must not
@@ -596,6 +613,8 @@ def train(args) -> dict:
         if ck is not None:
             appearance.load_state_dict(ck["appearance"])
     opt = make_optimizer(p, lr_means0, lr_opac=args.lr_opac,
+                         lr_scales=args.lr_scales, lr_quats=args.lr_quats,
+                         lr_sh_dc=args.lr_sh_dc,
                          sh_lr_div=args.sh_lr_div,
                          selective=args.selective_adam,
                          selective_groups=args.selective_adam_groups,
@@ -604,6 +623,8 @@ def train(args) -> dict:
                          appearance=appearance, lr_appearance=args.lr_appearance)
     if ck is not None:
         restore_optimizer(opt, ck["optimizer"])
+    # Every group's LR as configured, before any schedule touches it.
+    base_lr = {g["name"]: g["lr"] for g in opt.param_groups}
     if appearance is not None:
         print(f"appearance correction: {args.appearance} "
               f"({sum(x.numel() for x in appearance.parameters())} params "
@@ -723,7 +744,14 @@ def train(args) -> dict:
 
         # anneal the position LR (and with it the exploration noise)
         cur_lr_means = lr_means0 * (lr_decay ** step)
-        opt.param_groups[0]["lr"] = cur_lr_means
+        m = lr_multipliers(step, args.steps, lr_scales=args.lr_scales,
+                           lr_scales_end=args.lr_scales_end,
+                           late_lr_scale=args.late_lr_scale,
+                           late_lr_start=args.late_lr_start)
+        for g in opt.param_groups:
+            g["lr"] = (cur_lr_means if g["name"] == "means" else
+                       m["scales"] if g["name"] == "scales" else
+                       base_lr[g["name"]]) * m["late"]
         # SH degree warmup: +1 band per warmup interval
         sh_deg = sh_degree_at(step, args.sh_warmup, sh_floor)
 
@@ -1185,6 +1213,17 @@ def main():
     ap.add_argument("--lr-scene-scaled", action=argparse.BooleanOptionalAction,
                     default=True)
     ap.add_argument("--lr-opac", type=float, default=1e-2)
+    ap.add_argument("--lr-scales", type=float, default=5e-3)
+    ap.add_argument("--lr-scales-end", type=float, default=None,
+                    help="decay the scales LR exponentially to this by the last "
+                         "step; unset keeps it constant")
+    ap.add_argument("--lr-quats", type=float, default=1e-3)
+    ap.add_argument("--lr-sh-dc", type=float, default=2.5e-3,
+                    help="SH DC colour; bands 1-3 use this / --sh-lr-div")
+    ap.add_argument("--late-lr-scale", type=float, default=1.0,
+                    help="multiply every LR by this after --late-lr-start")
+    ap.add_argument("--late-lr-start", type=float, default=0.85,
+                    help="fraction of the run after which --late-lr-scale applies")
     ap.add_argument("--sh-lr-div", type=float, default=20.0)
     ap.add_argument("--sh-warmup", type=int, default=1000,
                     help="steps per SH band; 0 disables warmup")

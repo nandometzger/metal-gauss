@@ -521,3 +521,55 @@ def test_run_report_names_the_chip():
     env = _run_report(argparse.Namespace(steps=10, budget=100), [], 1.0, 100)["env"]
     assert env["chip"] and env["chip"].startswith("Apple"), env
     assert env["memory_gb"] > 0 and env["model"]
+
+
+# --------------------------------------------------------------------------
+# Learning rates as options. spirula-studio's are 2-4x higher on scales,
+# opacity and colour, with a decaying scales rate and a late drop; these
+# options let that be measured. Their defaults must be today's trainer.
+# --------------------------------------------------------------------------
+
+def _lr_params(n=12):
+    return {"means": torch.randn(n, 3), "log_scales": torch.randn(n, 3),
+            "quats": torch.randn(n, 4), "logit_opac": torch.randn(n),
+            "sh_dc": torch.randn(n, 1, 3), "sh_rest": torch.randn(n, 15, 3)}
+
+
+def test_default_learning_rates_are_unchanged():
+    from metal_gauss.train import make_optimizer
+    opt = make_optimizer(_lr_params(), 3e-4)
+    lrs = {g["name"]: g["lr"] for g in opt.param_groups}
+    assert lrs == pytest.approx({"means": 3e-4, "scales": 5e-3, "quats": 1e-3,
+                                 "opac": 1e-2, "sh_dc": 2.5e-3, "sh_rest": 1.25e-4})
+
+
+def test_learning_rates_can_be_set_per_group():
+    from metal_gauss.train import make_optimizer
+    opt = make_optimizer(_lr_params(), 3e-4, lr_opac=2.5e-2, lr_scales=2e-2,
+                         lr_quats=1.5e-3, lr_sh_dc=5e-3)
+    lrs = {g["name"]: g["lr"] for g in opt.param_groups}
+    assert lrs == pytest.approx({"means": 3e-4, "scales": 2e-2, "quats": 1.5e-3,
+                                 "opac": 2.5e-2, "sh_dc": 5e-3, "sh_rest": 2.5e-4})
+
+
+def test_scales_lr_decays_exponentially_to_its_end_value():
+    from metal_gauss.train import lr_multipliers
+    kw = dict(lr_scales=2e-2, lr_scales_end=5e-3, late_lr_scale=1.0, late_lr_start=0.85)
+    assert lr_multipliers(0, 1000, **kw)["scales"] == pytest.approx(2e-2)
+    assert lr_multipliers(500, 1000, **kw)["scales"] == pytest.approx(1e-2, abs=1e-9)
+    assert lr_multipliers(1000, 1000, **kw)["scales"] == pytest.approx(5e-3)
+
+
+def test_late_lr_drop_applies_after_its_start():
+    from metal_gauss.train import lr_multipliers
+    kw = dict(lr_scales=5e-3, lr_scales_end=None, late_lr_scale=0.1, late_lr_start=0.85)
+    assert lr_multipliers(850, 1000, **kw)["late"] == 1.0
+    assert lr_multipliers(851, 1000, **kw)["late"] == pytest.approx(0.1)
+
+
+def test_defaults_make_every_multiplier_one():
+    from metal_gauss.train import lr_multipliers
+    for step in (0, 1, 500, 999, 1000):
+        m = lr_multipliers(step, 1000, lr_scales=5e-3, lr_scales_end=None,
+                           late_lr_scale=1.0, late_lr_start=0.85)
+        assert m == {"scales": 5e-3, "late": 1.0}
