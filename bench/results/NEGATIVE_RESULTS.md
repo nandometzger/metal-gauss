@@ -325,7 +325,7 @@ did not:
 | Late 0.1x LR drop after 85% | -0.43 at 1000 on top of the other LR changes | rejected |
 | Fewer splats (30k, 50k) at 1000 and 2000 | helped ficus and mic only while opacity learned slowly; on the 5e-2 rate 50k loses 1.1 and 1.0 dB | rejected |
 | More splats at 500 steps (50k, 100k) | +0.8 / +1.5 at equal steps, but slower; 100k ties the 30k run at equal time (24.63 vs 24.64) | not adopted |
-| All splats active from step 0 (no ramp) | collapses: 13.9 dB at 1000 steps, 17.4 at 2000, every scene; also on the code before this work (lego 13.06 vs 23.76 with the ramp) | rejected as configured: the cause is the initial opacity (0.05 recovers lego to 23.06 at 1000 steps; noise, the opacity regulariser and relocation do not), see LOG.md |
+| All splats active from step 0 (no ramp) | collapses: 13.9 dB at 1000 steps, 17.4 at 2000, every scene; also on the code before this work (lego 13.06 vs 23.76 with the ramp) | rejected as configured: the cause is the initial opacity (0.05 recovers lego to 23.06 at 1000 steps; noise, the opacity regulariser and relocation do not); with it, no ramp ties or trails the ramp (-0.72 / -0.05 / -0.11 at 500 / 1000 / 2000), see LOG.md |
 | Position step scaled by splat size | -0.15 / -0.11 / -0.08 at 500 / 1000 / 2000 | rejected |
 | Initial opacity 0.05 / 0.3 / 0.5 (vs 0.119) | -0.15 / -0.75 / -0.73 at 1000 | rejected |
 | Initial size x0.5 / x2 | +0.12 (hotdog -0.51) / -2.79 (mic -8.25) at 1000 | rejected |

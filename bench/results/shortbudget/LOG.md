@@ -187,8 +187,17 @@ The collapse predates this work, and only the initial opacity fixes it:
 100k splats at opacity 0.119 fill the cube with a fog the optimiser cannot
 clear. The ramp hides it by activating half the splats at first. With the
 faster opacity rate the fog clears partly (19.87 at 1000 steps, 8 scenes).
-A trainer that starts every splat at a low opacity might do without the
-ramp; not yet screened.
+Screened on the new defaults (commit 5e79f64) against the combination
+runs `o5_L3_<steps>`, every splat active from step 0 at initial opacity 0.05
+(`NR_<steps>`) no longer collapses, but does not beat the ramp:
+
+| steps | mean | 95% interval | worst scene |
+|---|---|---|---|
+| 500 | -0.72 | [-1.69, +0.25] | mic -3.50 |
+| 1000 | -0.05 | [-0.16, +0.06] | lego -0.25 |
+| 2000 | -0.11 | [-0.27, +0.05] | lego -0.50 |
+
+The ramp stays.
 
 The same runs check that this branch at its old defaults is the old
 trainer: lego at 500 steps scores 20.47 against 20.50 on the code before
