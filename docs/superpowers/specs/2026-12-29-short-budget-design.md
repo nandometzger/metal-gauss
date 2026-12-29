@@ -70,7 +70,9 @@ the rungs of 500 to 4000 steps), long budgets afterwards in a separate design.
 3. **Scale-aware position steps.** Position updates proportional to each
    splat's own size rather than one scene-wide rate.
 4. **Blur-tolerant SSIM.** Both spirula and LichtFeld use an SSIM variant
-   tolerant of blur in place of plain SSIM.
+   tolerant of blur in place of plain SSIM. *Deferred:* it forgives a photo
+   blurrier than the render, which helps real captures; these renders are
+   exactly sharp, and LichtFeld turns its own version off below 1200 px.
 5. **Initial sizes and opacities.** How the random seed cloud starts.
 
 The LichtFeld short benchmark running today may add candidates (it grows to
