@@ -535,12 +535,28 @@ def _lr_params(n=12):
             "sh_dc": torch.randn(n, 1, 3), "sh_rest": torch.randn(n, 15, 3)}
 
 
-def test_default_learning_rates_are_unchanged():
+def test_default_learning_rates():
+    """Opacity 5e-2 and SH DC 5e-3 (from 1e-2 and 2.5e-3): +1.43 / +4.51 / +2.90
+    dB at 500 / 1000 / 2000 steps on all 8 validation scenes, every scene up,
+    and no regression to 15000 (bench/results/shortbudget/LOG.md)."""
     from metal_gauss.train import make_optimizer
     opt = make_optimizer(_lr_params(), 3e-4)
     lrs = {g["name"]: g["lr"] for g in opt.param_groups}
     assert lrs == pytest.approx({"means": 3e-4, "scales": 5e-3, "quats": 1e-3,
-                                 "opac": 1e-2, "sh_dc": 2.5e-3, "sh_rest": 1.25e-4})
+                                 "opac": 5e-2, "sh_dc": 5e-3, "sh_rest": 2.5e-4})
+
+
+def test_the_trainer_cli_defaults_to_the_same_rates(monkeypatch):
+    import sys
+
+    import metal_gauss.train as train_mod
+
+    seen = {}
+    monkeypatch.setattr(train_mod, "train", lambda args: seen.update(vars(args)))
+    monkeypatch.setattr(sys, "argv", ["metal-gauss-train", "--blender", "unused"])
+    train_mod.main()
+    assert (seen["lr_opac"], seen["lr_sh_dc"], seen["lr_scales"], seen["lr_quats"]) == \
+        pytest.approx((5e-2, 5e-3, 5e-3, 1e-3))
 
 
 def test_learning_rates_can_be_set_per_group():

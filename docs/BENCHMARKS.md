@@ -157,6 +157,34 @@ sustained-load numbers. Comparing them is fair, since every implementation ran u
 the same load. Read on their own, they understate what a cool machine does: see
 [Caveats](#caveats).
 
+### Short-budget defaults (2026-12-29)
+
+The tables in this document and the README were measured before two learning
+rates changed: opacity from 1e-2 to 5e-2 and SH DC colour from 2.5e-3 to
+5e-3 (higher SH bands follow at a twentieth). They were chosen on the
+**validation** split, so the test split the tables report stays untuned, and
+each was adopted only after its paired 95% interval over the 8 scenes
+excluded zero with no scene losing more than 0.3 dB:
+
+| steps | old defaults | new defaults | gain | 95% interval | worst scene |
+|---:|---:|---:|---:|---|---|
+| 500 | 21.99 | 23.42 | +1.43 | [+0.94, +1.91] | drums +0.36 |
+| 1 000 | 23.55 | 28.06 | +4.51 | [+2.14, +6.88] | ship +1.27 |
+| 2 000 | 27.01 | 29.92 | +2.90 | [+1.59, +4.21] | ship +1.14 |
+| 4 000 | 29.33 | 32.08 | +2.76 | [+1.29, +4.23] | ship +0.96 |
+| 7 000 | 30.73 | 33.04 | +2.31 | [+0.85, +3.76] | drums +0.72 |
+| 15 000 | 32.21 | 33.57 | +1.36 | [+0.25, +2.48] | hotdog -0.01 |
+
+*8-scene mean PSNR on the validation split (100 views per scene), over white,
+800 px, seed 0; Apple M5 (Mac17,3, 24 GB), macOS 27.0.1, torch 2.13.0. Training
+time per scene is lower at every rung (by 9-22 % up to 4 000 steps) except
+7 000, where it is 3.5 % higher. The screening behind it, the
+rejected ideas and the noise floor are in `bench/results/shortbudget/LOG.md`.*
+
+The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps on
+ficus, chair and mic: with it raised, that dip is gone. The tables above
+will be updated by a re-run on the test split.
+
 ## The full 8-scene ladder
 
 Every implementation at every rung, sorted by wall-clock. The README carries the compact

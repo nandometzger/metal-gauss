@@ -153,5 +153,43 @@ trainer:
 | 1000 | 23.55 | 28.06 | +4.51 | [+2.14, +6.88] | ship +1.27 |
 | 2000 | 27.01 | 29.92 | +2.90 | [+1.59, +4.21] | ship +1.14 |
 
-Every scene gains at every rung. Confirmation at 4000, 7000 and 15000 steps
-follows.
+Confirmed at longer runs against controls at the same steps (`control_N`,
+`combo_N`); the bar there was no fall of the mean beyond the 2000-step A/A
+interval width (0.14 dB):
+
+| steps | control | combination | gain | 95% interval | worst scene | train s, combination vs control |
+|---|---|---|---|---|---|---|
+| 4000 | 29.33 | 32.08 | +2.76 | [+1.29, +4.23] | ship +0.96 | 59.7 vs 65.6 |
+| 7000 | 30.73 | 33.04 | +2.31 | [+0.85, +3.76] | drums +0.72 | 119.3 vs 115.2 |
+| 15000 | 32.21 | 33.57 | +1.36 | [+0.25, +2.48] | hotdog -0.01 | 265.3 vs 267.3 |
+
+Every scene gains at every rung but one (hotdog at 15000, -0.01). Adopted as
+the defaults.
+
+## Why every-splat-from-step-0 collapses
+
+lego, 1000 steps, all 100k splats active from step 0 (`start_active` =
+budget), one run each through `bench/runner.py`:
+
+| run | split | PSNR |
+|---|---|---|
+| main before this work (2432bb2), with the ramp | test | 23.76 |
+| main before this work, no ramp | test | 13.06 |
+| this branch at defaults (0824a6e), with the ramp | test | 23.75 |
+| this branch at defaults, no ramp | test | 13.07 |
+| no ramp, exploration noise off | val | 13.26 |
+| no ramp, opacity regulariser off | val | 12.24 |
+| no ramp, relocation off | val | 13.56 |
+| no ramp, the `L4` rates (scales 2e-2 to 5e-3, opacity 2.5e-2, SH DC 5e-3) | val | 14.64 |
+| **no ramp, initial opacity 0.05** | val | **23.06** |
+
+The collapse predates this work, and only the initial opacity fixes it:
+100k splats at opacity 0.119 fill the cube with a fog the optimiser cannot
+clear. The ramp hides it by activating half the splats at first. With the
+faster opacity rate the fog clears partly (19.87 at 1000 steps, 8 scenes).
+A trainer that starts every splat at a low opacity might do without the
+ramp; not yet screened.
+
+The same runs check that this branch at its old defaults is the old
+trainer: lego at 500 steps scores 20.47 against 20.50 on the code before
+it, and the resolved settings differ only by the new options' keys.

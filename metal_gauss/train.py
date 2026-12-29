@@ -317,9 +317,9 @@ def means_after_step(mode: str, old: torch.Tensor, new: torch.Tensor,
     return size_scaled_step(old, new, log_scales, active)
 
 
-def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
+def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 5e-2,
                    lr_scales: float = 5e-3, lr_quats: float = 1e-3,
-                   lr_sh_dc: float = 2.5e-3,
+                   lr_sh_dc: float = 5e-3,
                    sh_lr_div: float = 20.0, selective: bool = False,
                    selective_groups: str = "sh",
                    selective_steps: str = "global",
@@ -1252,13 +1252,17 @@ def main():
     ap.add_argument("--lr-means-end", type=float, default=2e-6)
     ap.add_argument("--lr-scene-scaled", action=argparse.BooleanOptionalAction,
                     default=True)
-    ap.add_argument("--lr-opac", type=float, default=1e-2)
+    # Opacity 5e-2 and SH DC 5e-3 (were 1e-2 and 2.5e-3): +1.4 to +4.5 dB at
+    # 500-15000 steps on all 8 NeRF-synthetic validation scenes, every scene
+    # up (bench/results/shortbudget/LOG.md). The slow opacity rate is what
+    # made PSNR fall from 500 to 1000 steps on ficus, chair and mic.
+    ap.add_argument("--lr-opac", type=float, default=5e-2)
     ap.add_argument("--lr-scales", type=float, default=5e-3)
     ap.add_argument("--lr-scales-end", type=float, default=None,
                     help="decay the scales LR exponentially to this by the last "
                          "step; unset keeps it constant")
     ap.add_argument("--lr-quats", type=float, default=1e-3)
-    ap.add_argument("--lr-sh-dc", type=float, default=2.5e-3,
+    ap.add_argument("--lr-sh-dc", type=float, default=5e-3,
                     help="SH DC colour; bands 1-3 use this / --sh-lr-div")
     ap.add_argument("--init-opacity", type=float, default=None,
                     help="opacity every splat starts at; unset keeps logit -2 "
