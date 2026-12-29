@@ -529,7 +529,8 @@ def train(args) -> dict:
                   "resumed": ck["resume"]}
     if args.blender:
         from metal_gauss.blender import load_blender
-        scene = load_blender(args.blender, args.max_resolution)
+        scene = load_blender(args.blender, args.max_resolution,
+                             heldout_split=args.heldout_split)
         # The Blender PNGs are composited over WHITE, so the renderer must
         # fill unoccupied pixels with white too. Leaving the default black
         # background here cost ~10 dB on lego and looks exactly like a broken
@@ -1158,6 +1159,10 @@ def main():
                                       "Uses the published train/test split, for "
                                       "absolute calibration against reported numbers.")
     ap.add_argument("--images")
+    ap.add_argument("--heldout-split", choices=["test", "val"], default="test",
+                    help="with --blender: the split held out and scored. test is "
+                         "what the benchmark reports; val is what defaults are "
+                         "chosen on, so the reported split is not the tuned one.")
     ap.add_argument("--steps", type=int, default=10000)
     ap.add_argument("--budget", type=int, default=None,
                     help="gaussian capacity. Default scales with --steps; see "

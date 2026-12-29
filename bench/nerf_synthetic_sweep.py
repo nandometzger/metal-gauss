@@ -57,7 +57,7 @@ def _write(out: Path, args, rows: list, t_all: float) -> tuple:
                      "selective_adam_groups": args.selective_adam_groups or "default",
                      "selective_adam_steps": args.selective_adam_steps or "default",
                      "densify_weight": args.densify_weight or "default",
-                     "split": "official Blender train/test",
+                     "split": f"official Blender train/{args.heldout_split}",
                      "background": "white"},
         "complete": len(per_scene) == len(args.scenes),
         "mean_psnr": mean, "per_scene_psnr": per_scene,
@@ -89,6 +89,9 @@ def main():
                     help="pass --selective-adam-steps to the trainer")
     ap.add_argument("--densify-weight", default=None,
                     help="pass --densify-weight to the trainer")
+    ap.add_argument("--heldout-split", choices=["test", "val"], default="test",
+                    help="pass --heldout-split to the trainer: val for choosing "
+                         "defaults, test for reporting")
     ap.add_argument("--repeats", type=int, default=1,
                     help="runs per scene; >1 for scenes near the noise floor")
     ap.add_argument("--out", default=None)
@@ -122,6 +125,7 @@ def main():
             spec["selective_adam_steps"] = args.selective_adam_steps
         if args.densify_weight is not None:
             spec["densify_weight"] = args.densify_weight
+        spec["heldout_split"] = args.heldout_split
 
         for rep_i in range(args.repeats):
             try:
