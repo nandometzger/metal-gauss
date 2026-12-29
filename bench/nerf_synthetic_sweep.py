@@ -47,6 +47,13 @@ def parse_value(s: str):
     return s
 
 
+# What the sweep itself sets to define the evaluation, and the flag that does it.
+# --set may not change these: the protocol records the flag, and a pair whose
+# arms were scored differently would still compare as one.
+SWEEP_OWNED = {"blender": "--data", "steps": "--steps", "max_resolution": "--resolution",
+               "eval_every": "--steps", "heldout_split": "--heldout-split"}
+
+
 def _settings(pairs: list[str]) -> dict:
     """--set KEY=VALUE pairs as spec keys (dashes become underscores)."""
     out = {}
@@ -54,7 +61,11 @@ def _settings(pairs: list[str]) -> dict:
         key, sep, value = pair.partition("=")
         if not sep or not key:
             raise SystemExit(f"--set wants KEY=VALUE, got {pair!r}")
-        out[key.strip().lstrip("-").replace("-", "_")] = parse_value(value.strip())
+        key = key.strip().lstrip("-").replace("-", "_")
+        if key in SWEEP_OWNED:
+            raise SystemExit(f"--set {key} would change what the sweep evaluates; "
+                             f"use the sweep's {SWEEP_OWNED[key]}")
+        out[key] = parse_value(value.strip())
     return out
 
 

@@ -28,6 +28,16 @@ import sys
 from pathlib import Path
 
 WORST_ALLOWED_DB = -0.3
+# Trainer settings that change what a run writes or shows, never what it
+# computes: the arms may differ on them. A superset of the trainer's
+# RESUME_MAY_DIFFER (kept here so this tool does not import torch).
+OUTPUT_ONLY = frozenset({
+    "out", "report", "export", "export_every", "eval_every",
+    "viewer", "viewer_host", "viewer_port", "viewer_budget",
+    "checkpoint", "checkpoint_every", "resume",
+})
+# Passed through --set, these still define the pair, so both arms must agree.
+PAIR_DEFINING = ("seed", "steps", "max_resolution", "heldout_split", "blender", "eval_every")
 # Two-sided 95% Student-t critical values by degrees of freedom.
 _T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365,
         8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179, 13: 2.160,
@@ -54,6 +64,38 @@ def _same_protocol(a: dict, b: dict, ignore: set, what: str) -> None:
                              f"vs {b.get(key)!r}")
 
 
+def _ok_scenes(sweep: dict) -> set[str]:
+    return {r["scene"] for r in sweep["rows"] if r.get("status") == "ok"}
+
+
+def _same_trainer(control: dict, variant: dict) -> None:
+    """Refuse two arms whose trainers ran different settings outside --set.
+
+    `protocol` says how a sweep was called; each row's `resolved` says what
+    the trainer ran. A control from before a default changed has the same
+    protocol and an empty --set, and differs only there.
+    """
+    sa, sb = control["protocol"].get("set", {}), variant["protocol"].get("set", {})
+    for key in PAIR_DEFINING:
+        if sa.get(key) != sb.get(key):
+            raise ValueError(f"--set differs on {key}, which defines the pair: control "
+                             f"{sa.get(key)!r}, variant {sb.get(key)!r}")
+    ignore = OUTPUT_ONLY | set(sa) | set(sb)
+    if "budget" in sa or "budget" in sb:
+        ignore |= {"start_active"}      # resolved from the budget
+    first = lambda sweep: {r["scene"]: r["resolved"] for r in reversed(sweep["rows"])
+                           if r.get("status") == "ok" and "resolved" in r}
+    ra, rb = first(control), first(variant)
+    for scene in sorted(set(ra) & set(rb)):
+        a, b = ra[scene], rb[scene]
+        for key in sorted((set(a) | set(b)) - ignore):
+            if a.get(key) != b.get(key):
+                raise ValueError(
+                    f"trainer settings differ on {key} ({scene}): control {a.get(key)!r}, "
+                    f"variant {b.get(key)!r}, and neither arm's --set names it: the arms "
+                    f"ran different code or defaults")
+
+
 def _pooled(main: dict, confirm: dict | None) -> dict:
     """`main` with the confirmation sweep's rows added, so each scene is the mean of all runs."""
     if confirm is None:
@@ -72,9 +114,20 @@ def compare(control: dict, variant: dict, *, control_confirm: dict | None = None
     confirmation runs are pooled in.
     """
     _same_protocol(control["protocol"], variant["protocol"], {"set"}, "control vs variant:")
-    confirmed = (_all_scenes(control_confirm) & _all_scenes(variant_confirm)
-                 if control_confirm is not None and variant_confirm is not None else set())
+    _same_trainer(control, variant)
     expected = _all_scenes(control) | _all_scenes(variant)
+    confirmed = set()
+    if (control_confirm is None) != (variant_confirm is None):
+        raise ValueError("confirmation runs are needed on both sides")
+    if control_confirm is not None:
+        confirmed = _ok_scenes(control_confirm)
+        if confirmed != _ok_scenes(variant_confirm):
+            raise ValueError(
+                "confirmation runs must cover the same scenes on both sides: control "
+                f"{sorted(confirmed)}, variant {sorted(_ok_scenes(variant_confirm))}")
+        if confirmed - expected:
+            raise ValueError("confirmation runs of scenes not in the sweeps: "
+                             + ", ".join(sorted(confirmed - expected)))
     control, variant = _pooled(control, control_confirm), _pooled(variant, variant_confirm)
     ca, cb = _per_scene(control), _per_scene(variant)
     missing = sorted(s for s in expected if s not in ca or s not in cb)

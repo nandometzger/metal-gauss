@@ -129,3 +129,93 @@ def test_a_confirmation_run_of_another_setting_is_refused():
         compare(_sweep(BASE), variant,
                 control_confirm=_confirm("ship", [29.0] * 3),
                 variant_confirm=_confirm("ship", [29.0] * 3, set={"lr_opac": 0.025}))
+
+
+# --------------------------------------------------------------------------
+# What was run, not only what the protocol says: --set may not change the
+# evaluation, a seed passed through --set must match, and two arms that ran
+# different trainer settings outside --set (e.g. a control from before a
+# default changed) are not a pair.
+# --------------------------------------------------------------------------
+
+from bench.nerf_synthetic_sweep import _settings  # noqa: E402
+
+
+@pytest.mark.parametrize("pair, flag", [
+    ("steps=2000", "--steps"), ("heldout-split=test", "--heldout-split"),
+    ("max-resolution=400", "--resolution"), ("blender=x", "--data"),
+    ("eval-every=10", "--steps"),
+])
+def test_set_cannot_change_what_the_sweep_evaluates(pair, flag):
+    with pytest.raises(SystemExit, match=flag):
+        _settings([pair])
+
+
+def test_set_may_change_the_budget_and_the_seed():
+    assert _settings(["budget=30000", "seed=1"]) == {"budget": 30000, "seed": 1}
+
+
+def test_arms_at_different_seeds_are_refused():
+    with pytest.raises(ValueError, match="seed"):
+        compare(_sweep(BASE), _sweep(BASE, set={"seed": 1}))
+    compare(_sweep(BASE, set={"seed": 1}), _sweep(BASE, set={"seed": 1, "lr_opac": 0.05}))
+
+
+def _resolved(sweep, **res):
+    base = {"lr_opac": 0.05, "lr_sh_dc": 0.005, "budget": 100000, "start_active": 50000,
+            "report": "/tmp/a.json", "seed": 0}
+    base.update(res)
+    for r in sweep["rows"]:
+        r["resolved"] = dict(base)
+    return sweep
+
+
+def test_arms_that_ran_different_trainer_settings_outside_set_are_refused():
+    with pytest.raises(ValueError, match="lr_opac"):
+        compare(_resolved(_sweep(BASE), lr_opac=0.01), _resolved(_sweep(BASE)))
+
+
+def test_settings_named_in_set_and_output_only_ones_may_differ():
+    control = _resolved(_sweep(BASE), lr_opac=0.01)
+    variant = _resolved(_sweep(BASE, set={"lr_opac": 0.05}), report="/tmp/b.json")
+    compare(control, variant)
+
+
+def test_a_budget_in_set_lets_its_derived_start_active_differ():
+    control = _resolved(_sweep(BASE))
+    variant = _resolved(_sweep(BASE, set={"budget": 30000}), budget=30000, start_active=15000)
+    compare(control, variant)
+
+
+def test_output_only_keys_cover_what_a_resume_may_change():
+    from bench.paired import OUTPUT_ONLY
+    from metal_gauss.train import RESUME_MAY_DIFFER
+    assert RESUME_MAY_DIFFER <= OUTPUT_ONLY
+
+
+def test_a_control_from_before_the_defaults_changed_is_refused():
+    """The committed 1000-step control ran lr_opac 1e-2; a run at today's
+    defaults is the 5e-2 variant with nothing in --set."""
+    import json
+    R = Path(__file__).resolve().parents[1] / "bench" / "results" / "shortbudget"
+    control = json.loads((R / "control_1000.json").read_text())
+    today = json.loads((R / "L2o05_1000.json").read_text())
+    today["protocol"]["set"] = {}
+    with pytest.raises(ValueError, match="lr_opac"):
+        compare(control, today)
+
+
+def test_confirmation_runs_must_cover_the_same_scenes_on_both_sides():
+    variant = _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)])
+    with pytest.raises(ValueError, match="same scenes"):
+        compare(_sweep(BASE), variant,
+                control_confirm=_confirm("ship", [29.0] * 3),
+                variant_confirm=_confirm("mic", [32.0] * 3))
+
+
+def test_a_confirmation_scene_outside_the_sweeps_is_refused_by_name():
+    variant = _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)])
+    with pytest.raises(ValueError, match="kitchen"):
+        compare(_sweep(BASE), variant,
+                control_confirm=_confirm("kitchen", [29.0] * 3),
+                variant_confirm=_confirm("kitchen", [29.0] * 3))
