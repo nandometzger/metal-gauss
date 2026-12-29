@@ -1,4 +1,4 @@
-"""The full NeRF-synthetic competitor sweep: 8 scenes x 4 implementations.
+"""The full NeRF-synthetic competitor sweep: 8 scenes x 5 implementations.
 
 Ordering and resumability are the whole design here, because this runs for
 roughly half a day and a machine that sleeps mid-run must not cost the lot.
@@ -46,7 +46,7 @@ def main() -> None:
     ap.add_argument("--scenes", nargs="*", default=SCENES)
     ap.add_argument("--impls", nargs="*",
                     default=["metal-gauss", "msplat-stock", "msplat-scaled",
-                             "brush", "spirula"])
+                             "brush", "spirula", "lichtfeld"])
     ap.add_argument("--resolution", type=int, default=800)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -71,8 +71,8 @@ def main() -> None:
         ns = f"/tmp/cmp_data/{scene}_ns"
         blender = ROOT / "data" / "nerf_synthetic" / scene
         log = RESULTS / "logs" / f"{scene}_{impl}.log"
-        if impl == "spirula":
-            cmd = [sys.executable, ROOT / "bench/compare/run_spirula.py",
+        if impl in ("spirula", "lichtfeld"):
+            cmd = [sys.executable, ROOT / f"bench/compare/run_{impl}.py",
                    "--scene", blender, "--data", ns,
                    "--resolution", a.resolution, "--out", out]
         else:

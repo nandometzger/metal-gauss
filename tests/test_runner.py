@@ -18,6 +18,7 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -465,3 +466,106 @@ def test_spirula_version_is_unknown_rather_than_guessed(tmp_path):
     run.mkdir()
     (run / "config.json").write_text(json.dumps({"preset": "synthetic"}))
     assert run_version(run) is None
+
+
+# --------------------------------------------------------------------------
+# LichtFeld Studio. Its defaults are set for real captures, and two of them
+# would quietly change what is measured on composited synthetic images:
+# a black background (the trap that cost spirula 3-14 dB here) and two
+# per-photo corrections whose learned state is not in the exported .ply.
+# Its export is also in its own frame, not the dataset's.
+# --------------------------------------------------------------------------
+
+def test_lichtfeld_trains_on_the_white_background_its_images_were_composited_onto():
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert cmd[cmd.index("--bg-color") + 1] == "#FFFFFF"
+
+
+def test_lichtfeld_runs_headless_for_the_requested_steps_and_exports_a_ply():
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert "--headless" in cmd
+    assert cmd[cmd.index("--iter") + 1] == "500"
+    assert cmd[cmd.index("--export") + 1] == "ply"
+    assert cmd[cmd.index("-d") + 1] == "/d"
+    assert cmd[cmd.index("-o") + 1] == "/o"
+
+
+def test_lichtfeld_photo_corrections_are_off_for_synthetic_scenes():
+    """Calibration correction and exposure correction learn per-photo state
+    that the .ply does not carry, as the bilateral grid and per-pixel ISP do in
+    spirula, whose synthetic preset turns those off."""
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert "--no-calibration-correction" in cmd
+    assert "--no-exposure-correction" in cmd
+
+
+def test_lichtfeld_steps_come_from_what_it_logged():
+    from bench.compare.run_lichtfeld import steps_done
+    log = ("[07:22:16.178] [info] trainer.cpp:10023  Saving final project at iteration 500...\n"
+           "✓ Training completed in 37.596s (avg 13.3 iter/s)\n")
+    assert steps_done(log) == 500
+    assert steps_done("✓ Training completed in 1.0s\n") is None
+
+
+def _lichtfeld_style_ply(path, n=40, degree=3, seed=3):
+    """A 3DGS ply with the extra normal fields LichtFeld writes."""
+    from plyfile import PlyData, PlyElement
+    rng = np.random.default_rng(seed)
+    rest = 3 * ((degree + 1) ** 2 - 1)
+    names = (["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"]
+             + [f"f_rest_{i}" for i in range(rest)]
+             + ["opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"])
+    v = np.zeros(n, dtype=[(k, "f4") for k in names])
+    for k in names:
+        v[k] = rng.normal(size=n).astype(np.float32)
+    PlyData([PlyElement.describe(v, "vertex")]).write(str(path))
+    return v
+
+
+def test_lichtfeld_export_is_turned_back_into_the_dataset_frame(tmp_path):
+    """LichtFeld trains a Blender/Nerfstudio scene with y and z negated and
+    exports it that way: lego scored 10.9 dB as exported, 19.9 dB turned back."""
+    from bench.compare.run_lichtfeld import to_dataset_frame
+    from metal_gauss import spz
+    from metal_gauss.io import load_ply
+
+    src, dst = tmp_path / "splat_500.ply", tmp_path / "dataset.ply"
+    _lichtfeld_style_ply(src)
+    to_dataset_frame(src, dst)
+
+    a, b = load_ply(src), load_ply(dst)
+    m, q, sh = spz.change_frame(a.means.numpy(), a.quats.numpy(), a.sh.numpy(),
+                                np.array([1, -1, -1], np.float32))
+    np.testing.assert_allclose(b.means.numpy(), m, rtol=0, atol=0)
+    np.testing.assert_allclose(b.quats.numpy(), q, rtol=0, atol=1e-7)
+    np.testing.assert_allclose(b.sh.numpy(), sh, rtol=0, atol=0)
+    # Nothing else is touched: sizes and opacities are frame-independent.
+    np.testing.assert_array_equal(b.scales.numpy(), a.scales.numpy())
+    np.testing.assert_array_equal(b.opacities.numpy(), a.opacities.numpy())
+
+
+def test_lichtfeld_frame_change_keeps_every_other_field(tmp_path):
+    from plyfile import PlyData
+    from bench.compare.run_lichtfeld import to_dataset_frame
+    src, dst = tmp_path / "splat_500.ply", tmp_path / "dataset.ply"
+    v = _lichtfeld_style_ply(src)
+    to_dataset_frame(src, dst)
+    w = PlyData.read(str(dst))["vertex"].data
+    assert w.dtype.names == v.dtype.names
+    for k in ("x", "opacity", "scale_0", "scale_1", "scale_2", "rot_0", "f_dc_0", "f_dc_1", "f_dc_2"):
+        np.testing.assert_array_equal(w[k], v[k])
+
+
+def test_a_running_lichtfeld_counts_as_a_gpu_competitor(monkeypatch):
+    """The timing guard matches executable names; LichtFeld's is its app name."""
+    import subprocess as sp
+    import bench.runner as R
+    ps = "  101 /Users/x/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio\n"
+
+    class Done:
+        stdout = ps
+    monkeypatch.setattr(sp, "run", lambda *a, **k: Done())
+    assert R.gpu_competitors() == ["LichtFeld-Studio (pid 101)"]

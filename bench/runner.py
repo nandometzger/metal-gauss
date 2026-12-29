@@ -253,7 +253,7 @@ def gpu_competitors(exclude_pids=()) -> list[str]:
     """
     import os
     import subprocess as sp
-    names = ("spirula", "brush_app", "brush", "msplat-train")
+    names = ("spirula", "brush_app", "brush", "msplat-train", "LichtFeld-Studio")
     skip = set(exclude_pids) | {os.getpid(), os.getppid()}
     out = sp.run(["ps", "-eo", "pid=,comm="], capture_output=True, text=True).stdout
     hits = []

@@ -34,6 +34,11 @@ def spirula_bin() -> str:
     return _resolve("METAL_GAUSS_SPIRULA", "spirula-studio", "build", "spirula")
 
 
+def lichtfeld_bin() -> str:
+    return _resolve("METAL_GAUSS_LICHTFELD", "LichtFeld-Studio", "build-macos-release",
+                    "LichtFeld-Studio")
+
+
 def msplat_bin() -> str:
     # Was /tmp/cmp_msplat/bin/msplat-train, alone among these resolvers in
     # pointing somewhere a reboot deletes. Every msplat row in the README was
