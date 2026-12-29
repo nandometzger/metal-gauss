@@ -24,8 +24,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
+# This checkout first on sys.path, before the first project import: the dev
+# venv's editable install points at one checkout, and a script run from
+# another (a worktree, a pinned copy for a sweep) would otherwise import
+# that one's code and measure it instead.
 sys.path.insert(0, str(ROOT))
+from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
 from bench.runner import RunDiverged, RunFailed  # noqa: E402
 from bench.runner import run as run_trainer      # noqa: E402
 RESULTS = ROOT / "bench" / "results"

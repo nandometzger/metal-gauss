@@ -16,11 +16,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
+
+# This checkout first on sys.path, before the first project import: the dev
+# venv's editable install points at one checkout, and a script run from
+# another (a worktree, a pinned copy for a sweep) would otherwise import
+# that one's code and measure it instead.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from metal_gauss import render as raster
 from metal_gauss.io import load_ply
