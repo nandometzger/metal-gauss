@@ -17,12 +17,16 @@ laptop was not otherwise idle, so wall-clock here is indicative only.
 
 ## Controls and noise floor
 
-Unchanged trainer at commit 0824a6e (every new option at its default).
-PSNR on the validation split, dB; training time per scene in seconds.
+Unchanged trainer at commit 0824a6e (every new option at its default, so
+the defaults before 5e79f64: opacity rate 1e-2, SH DC rate 2.5e-3). **These
+controls are on the old defaults**: `bench/paired.py` refuses to pair them
+with a run at today's defaults, and later work uses the `v2control_*` runs
+below. PSNR on the validation split, dB; training time per scene in seconds
+(the first scene of every sweep, chair, carries about 5 s of warm-up).
 
 | run | steps | chair | drums | ficus | hotdog | lego | materials | mic | ship | mean | train s/scene |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| control_500 | 500 | 22.71 | 19.07 | 21.98 | 25.28 | 20.73 | 20.41 | 25.28 | 20.45 | **21.99** | 5.5 |
+| control_500 | 500 | 22.71 | 19.07 | 21.98 | 25.28 | 20.73 | 20.41 | 25.28 | 20.45 | **21.99** | 6.0 |
 | control_1000 | 1000 | 22.89 | 21.51 | 19.50 | 31.29 | 24.27 | 21.26 | 22.73 | 24.93 | **23.55** | 18.4 |
 | control_1000_b | 1000 | 22.73 | 21.47 | 19.47 | 31.26 | 24.32 | 21.27 | 22.36 | 24.92 | **23.48** | 18.4 |
 | control_2000 | 2000 | 27.69 | 23.74 | 24.34 | 33.79 | 27.22 | 23.98 | 28.22 | 27.12 | **27.01** | 34.1 |
@@ -103,8 +107,10 @@ seconds per scene, variant vs control.
 
 Rows marked "(on 5e-2)" are compared with the opacity-rate-5e-2 run at the
 same steps (`L2o05_<steps>`), not with the unchanged trainer: once that rate
-had passed, the unchanged trainer's 1000-step regime (the dip, and the A/A
-noise) was an artefact of the rate being left behind.
+had passed, the unchanged trainer's 1000-step regime was one the rate change
+leaves behind. The dip goes with it (capacity, below), and so does the A/A
+noise, as measured afterwards on the new defaults (`v2control_1000` against
+`v2control_1000_b`: worst scene 0.12 dB, against 0.37 on the old ones).
 
 ### Reading
 
@@ -202,3 +208,25 @@ The ramp stays.
 The same runs check that this branch at its old defaults is the old
 trainer: lego at 500 steps scores 20.47 against 20.50 on the code before
 it, and the resolved settings differ only by the new options' keys.
+
+## Controls at the new defaults
+
+The trainer at 5e79f64, where the two rates are the defaults, nothing in
+`--set`. Future screens pair with these; `bench/paired.py` refuses the
+`control_*` runs above for that, since their trainer ran other rates.
+
+| run | steps | chair | drums | ficus | hotdog | lego | materials | mic | ship | mean | train s/scene |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| v2control_500 | 500 | 24.10 | 19.44 | 23.21 | 27.82 | 22.82 | 21.98 | 26.35 | 21.65 | **23.42** | 4.9 |
+| v2control_1000 | 1000 | 29.86 | 23.42 | 28.51 | 33.34 | 28.78 | 24.90 | 29.52 | 26.10 | **28.05** | 11.3 |
+| v2control_1000_b | 1000 | 29.83 | 23.44 | 28.53 | 33.31 | 28.66 | 24.93 | 29.54 | 26.18 | **28.05** | 13.0 |
+| v2control_2000 | 2000 | 31.95 | 25.40 | 29.66 | 34.95 | 31.40 | 26.69 | 31.16 | 28.30 | **29.94** | 26.7 |
+
+They reproduce the combination runs that set the same rates by `--set`
+(23.42, 28.06, 29.92). A/A at 1000 steps:
+
+    mean -0.00 dB  [-0.05, +0.05]  worst lego -0.12
+    chair -0.03  drums +0.02  ficus +0.01  hotdog -0.03  lego -0.12
+    materials +0.03  mic +0.02  ship +0.08
+
+Inside the 0.3 dB per-scene bar, unlike the old defaults' 0.37 on mic.

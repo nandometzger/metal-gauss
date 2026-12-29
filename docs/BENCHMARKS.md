@@ -182,8 +182,10 @@ time per scene is lower at every rung (by 9-22 % up to 4 000 steps) except
 rejected ideas and the noise floor are in `bench/results/shortbudget/LOG.md`.*
 
 The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps on
-ficus, chair and mic: with it raised, that dip is gone. The tables above
-will be updated by a re-run on the test split.
+ficus and mic on the validation split: with it raised, every scene gains
+from 500 to 1 000 steps there. The test split, where chair also fell, has not
+been re-run at the new defaults yet; the tables above will be updated by that
+re-run.
 
 ## The full 8-scene ladder
 
