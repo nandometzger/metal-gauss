@@ -56,5 +56,39 @@ learning-rate variant moved ficus by -3.3 dB and mic by +3.7 dB.
 
 ## Screening
 
-| idea | variant | steps | mean gain | 95% interval | worst scene | verdict |
-|---|---|---|---|---|---|---|
+Each variant against the control at the same steps. "passes" is the adoption
+rule as written (interval excludes zero, no scene below -0.3 dB); train is
+seconds per scene, variant vs control.
+
+| idea | variant | steps | mean gain (dB) | 95% interval | worst scene | train s | rule |
+|---|---|---|---|---|---|---|---|
+| capacity | `B30k_1000` budget=30000 | 1000 | +1.12 | [-1.09, +3.33] | hotdog -1.66 | 11.3 vs 18.4 | fails |
+| capacity | `B50k_1000` budget=50000 | 1000 | +1.31 | [-0.44, +3.06] | hotdog -0.79 | 13.2 vs 18.4 | fails |
+| capacity | `SA100k_1000` start-active=100000 | 1000 | -9.68 | [-12.01, -7.36] | hotdog -14.33 | 18.5 vs 18.4 | fails |
+| capacity | `B30k_2000` budget=30000 | 2000 | -0.30 | [-1.47, +0.87] | ship -1.75 | 20.6 vs 34.1 | fails |
+| capacity | `B50k_2000` budget=50000 | 2000 | +0.07 | [-0.70, +0.85] | ship -0.91 | 24.4 vs 34.1 | fails |
+| capacity | `SA100k_2000` start-active=100000 | 2000 | -9.66 | [-11.22, -8.10] | mic -13.17 | 34.0 vs 34.1 | fails |
+| learning rates | `L1_1000` lr-scales=0.02 lr-scales-end=0.005 | 1000 | +0.23 | [-1.39, +1.84] | ficus -3.29 | 18.6 vs 18.4 | fails |
+| learning rates | `L2_1000` lr-opac=0.025 | 1000 | +3.90 | [+1.67, +6.13] | ship +0.76 | 14.8 vs 18.4 | passes |
+| learning rates | `L3_1000` lr-sh-dc=0.005 | 1000 | +0.62 | [-0.12, +1.37] | hotdog -0.39 | 19.1 vs 18.4 | fails |
+| learning rates | `L4_1000` lr-scales=0.02 lr-scales-end=0.005 lr-opac=0.025 lr-sh-dc=0.005 | 1000 | +3.28 | [+1.84, +4.71] | ship +1.52 | 17.0 vs 18.4 | passes |
+| learning rates | `L5_1000` lr-scales=0.02 lr-scales-end=0.005 lr-opac=0.025 lr-sh-dc=0.005 late-lr-scale=0.1 | 1000 | +2.85 | [+1.57, +4.14] | ship +1.40 | 17.0 vs 18.4 | passes |
+| learning rates | `L2_500` lr-opac=0.025 | 500 | +0.81 | [+0.38, +1.24] | drums -0.13 | 5.6 vs 6.0 | passes |
+| learning rates | `L2_2000` lr-opac=0.025 | 2000 | +2.14 | [+1.09, +3.18] | ship +0.57 | 28.6 vs 34.1 | passes |
+
+### Reading so far
+
+* **Opacity learning rate 2.5e-2 (`L2`) passes at all three rungs**, with
+  every scene gaining at 1000 and 2000 steps and the worst at 500 (drums
+  -0.13) inside the A/A noise there. It is also faster: fewer, more decisive
+  splats mean fewer tile intersections. At 1000 steps it scores 27.45, above
+  the unchanged trainer at 2000 (27.01).
+* Adding the faster, decaying scales rate (`L1`) costs ficus about 3 dB, both
+  alone and on top of `L2` (`L4` vs `L2`: -0.62, ficus -3.04); the late
+  0.1x drop (`L5`) costs a further 0.4 at 1000 steps.
+* **Every splat active from step 0 (`SA100k`) collapses** to 13.9 dB at 1000
+  steps and 17.4 at 2000, on every scene. spirula-studio trains 100k
+  splats active from step 0 to 23.8 dB on lego at 500 steps, so this is a
+  weakness of this trainer, not of the setting.
+* Capacity: fewer splats help ficus and mic (+4 to +5 dB at 1000) and cost
+  hotdog, lego and ship. Neither 30k nor 50k passes.
