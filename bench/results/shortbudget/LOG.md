@@ -42,6 +42,18 @@ identical runs (the Metal kernels are not bit-deterministic), which is more
 than the adoption rule's 0.3 dB per-scene allowance. Per the plan, adoption
 decisions wait until the rule is adjusted for this noise; screening continues.
 
+Repeats at the other rungs show the noise is specific to 1000 steps:
+
+| A/A pair | mean | 95% interval | worst scene |
+|---|---|---|---|
+| control_500 vs control_500_b | -0.01 | [-0.04, +0.02] | lego -0.05 |
+| control_1000 vs control_1000_b | -0.07 | [-0.19, +0.04] | mic -0.37 |
+| control_2000 vs control_2000_b | -0.04 | [-0.11, +0.03] | lego -0.14 |
+
+At 1000 steps the run has just jumped from 30k to 100k splats, and the two
+scenes that dip there (ficus, mic) are also the least repeatable: the first
+learning-rate variant moved ficus by -3.3 dB and mic by +3.7 dB.
+
 ## Screening
 
 | idea | variant | steps | mean gain | 95% interval | worst scene | verdict |
