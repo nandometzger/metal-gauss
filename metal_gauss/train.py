@@ -655,10 +655,12 @@ def train(args) -> dict:
                          selective_steps=args.selective_adam_steps,
                          fused=args.fused_adam,
                          appearance=appearance, lr_appearance=args.lr_appearance)
+    # Every group's LR as configured, before any schedule touches it. Read
+    # before a resume restores the groups: a checkpoint written after the late
+    # drop holds the dropped rates, and they would be dropped again.
+    base_lr = {g["name"]: g["lr"] for g in opt.param_groups}
     if ck is not None:
         restore_optimizer(opt, ck["optimizer"])
-    # Every group's LR as configured, before any schedule touches it.
-    base_lr = {g["name"]: g["lr"] for g in opt.param_groups}
     if appearance is not None:
         print(f"appearance correction: {args.appearance} "
               f"({sum(x.numel() for x in appearance.parameters())} params "
@@ -1255,7 +1257,7 @@ def main():
     # Opacity 5e-2 and SH DC 5e-3 (were 1e-2 and 2.5e-3): +1.4 to +4.5 dB at
     # 500-15000 steps on all 8 NeRF-synthetic validation scenes, every scene
     # up (bench/results/shortbudget/LOG.md). The slow opacity rate is what
-    # made PSNR fall from 500 to 1000 steps on ficus, chair and mic.
+    # made PSNR fall from 500 to 1000 steps on ficus and mic (validation split).
     ap.add_argument("--lr-opac", type=float, default=5e-2)
     ap.add_argument("--lr-scales", type=float, default=5e-3)
     ap.add_argument("--lr-scales-end", type=float, default=None,
