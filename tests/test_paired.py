@@ -72,3 +72,60 @@ def test_missing_scene_is_refused():
     variant["rows"][2] = {"scene": "ficus", "status": "failed", "error": "boom"}
     with pytest.raises(ValueError, match="ficus"):
         compare(_sweep(BASE), variant)
+
+
+# --------------------------------------------------------------------------
+# A scene that seems to lose more than 0.3 dB is confirmed before it blocks:
+# both sides re-run that scene three more times and the rule judges the mean
+# of all runs. Identical runs move a scene by up to 0.37 dB at 1000 steps.
+# --------------------------------------------------------------------------
+
+def _confirm(scene, psnrs, **protocol):
+    sweep = _sweep([], **protocol)
+    sweep["protocol"]["repeats"] = len(psnrs)
+    sweep["rows"] = [{"scene": scene, "status": "ok", "psnr": p} for p in psnrs]
+    return sweep
+
+
+GAIN_BUT_SHIP_DOWN = [1.0] * 7 + [-0.40]
+
+
+def test_a_scene_below_the_bar_in_a_passing_variant_needs_confirmation():
+    r = compare(_sweep(BASE), _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)]))
+    assert r["adopt"] is False
+    assert r["needs_confirmation"] == ["ship"]
+
+
+def test_a_failing_interval_needs_no_confirmation():
+    deltas = [0.5, -0.5, 0.4, -0.4, 0.1, -0.1, 0.0, -0.4]
+    r = compare(_sweep(BASE), _sweep([b + d for b, d in zip(BASE, deltas)]))
+    assert r["needs_confirmation"] == []
+
+
+def test_confirmation_runs_that_clear_the_scene_let_it_pass():
+    variant = _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)])
+    # ship: control 29.0 then 29.1, 28.9, 29.0; variant 28.6 then 29.0, 29.1, 29.1
+    r = compare(_sweep(BASE), variant,
+                control_confirm=_confirm("ship", [29.1, 28.9, 29.0]),
+                variant_confirm=_confirm("ship", [29.0, 29.1, 29.1]))
+    assert r["per_scene"]["ship"] == pytest.approx((28.6 + 29.0 + 29.1 + 29.1) / 4 - 29.0)
+    assert r["needs_confirmation"] == []
+    assert r["adopt"] is True
+
+
+def test_confirmation_runs_that_repeat_the_loss_keep_it_blocked():
+    variant = _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)])
+    r = compare(_sweep(BASE), variant,
+                control_confirm=_confirm("ship", [29.0, 29.0, 29.0]),
+                variant_confirm=_confirm("ship", [28.6, 28.5, 28.7]))
+    assert r["adopt"] is False
+    assert r["needs_confirmation"] == []
+    assert r["confirmed_losses"] == ["ship"]
+
+
+def test_a_confirmation_run_of_another_setting_is_refused():
+    variant = _sweep([b + d for b, d in zip(BASE, GAIN_BUT_SHIP_DOWN)], set={"lr_opac": 0.05})
+    with pytest.raises(ValueError, match="set"):
+        compare(_sweep(BASE), variant,
+                control_confirm=_confirm("ship", [29.0] * 3),
+                variant_confirm=_confirm("ship", [29.0] * 3, set={"lr_opac": 0.025}))

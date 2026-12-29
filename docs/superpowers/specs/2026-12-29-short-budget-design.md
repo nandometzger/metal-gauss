@@ -85,6 +85,11 @@ The LichtFeld short benchmark running today may add candidates (it grows to
   **validation** split (100 views).
 * **Adoption rule:** the 8-scene mean gain's paired 95% interval excludes
   zero at the rungs the idea targets, and no scene loses more than 0.3 dB.
+  *Amended 2026-12-29 (user's decision, after the A/A run):* identical runs
+  move a scene by up to 0.37 dB at 1000 steps, so a scene below the 0.3 dB bar
+  in a variant whose interval passes is re-run three more times on both
+  sides, and the bar applies to the mean of all runs (`bench/paired.py
+  --confirm`).
   Ideas that pass are combined and re-screened together, since gains need not
   add.
 * **Confirmation:** the combined defaults at 4000, 7000 and 15000 steps on

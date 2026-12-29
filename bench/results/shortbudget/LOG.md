@@ -7,7 +7,10 @@ Every row is an 8-scene `bench/nerf_synthetic_sweep.py` run, scored on the
 **validation** split (100 views per scene), seed 0, 800 px, compared with the
 unchanged trainer at the same steps by `bench/paired.py`. Adoption rule: the
 8-scene mean gain's paired 95% interval excludes zero, and no scene loses more
-than 0.3 dB.
+than 0.3 dB; a scene below that bar in a variant whose interval passes is
+re-run three more times on both sides and judged on the mean of all runs
+(decided after the A/A run below; `bench/paired.py --confirm`). None of the
+screens below needed it.
 
 Machine: MacBook Air (Mac17,3), Apple M5, 24 GB, fanless. Daytime runs; the
 laptop was not otherwise idle, so wall-clock here is indicative only.
@@ -39,8 +42,9 @@ the same seed run twice:
 
 The interval includes zero, as it should. But one scene moved 0.37 dB between
 identical runs (the Metal kernels are not bit-deterministic), which is more
-than the adoption rule's 0.3 dB per-scene allowance. Per the plan, adoption
-decisions wait until the rule is adjusted for this noise; screening continues.
+than the adoption rule's 0.3 dB per-scene allowance. The rule was amended for
+this: a scene below the bar is confirmed with three more runs per side before
+it blocks.
 
 Repeats at the other rungs show the noise is specific to 1000 steps:
 
