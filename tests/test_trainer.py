@@ -611,3 +611,40 @@ def test_scene_mode_leaves_the_optimizer_step_alone():
     old, new = torch.zeros(4, 3), torch.randn(4, 3)
     out = means_after_step("scene", old, new, torch.randn(4, 3), 4)
     assert out is new
+
+
+# --------------------------------------------------------------------------
+# How the random seed cloud starts: initial opacity and a size multiplier.
+# --------------------------------------------------------------------------
+
+def _tiny_scene(n=200):
+    from types import SimpleNamespace
+    rng = np.random.default_rng(1)
+    return SimpleNamespace(points=rng.random((n, 3), dtype=np.float32),
+                           colors=rng.random((n, 3), dtype=np.float32))
+
+
+def test_default_init_is_unchanged():
+    from metal_gauss.train import init_params
+    torch.manual_seed(0)
+    a = init_params(_tiny_scene(), 300, "cpu")
+    assert torch.equal(a["logit_opac"], torch.full((300,), -2.0))
+    torch.manual_seed(0)
+    b = init_params(_tiny_scene(), 300, "cpu", init_opacity=None, init_scale_mult=1.0)
+    assert torch.equal(a["log_scales"], b["log_scales"])
+
+
+def test_init_opacity_sets_every_splat():
+    from metal_gauss.train import init_params
+    p = init_params(_tiny_scene(), 300, "cpu", init_opacity=0.3)
+    assert torch.allclose(torch.sigmoid(p["logit_opac"]), torch.tensor(0.3), atol=1e-6)
+
+
+def test_init_scale_mult_scales_every_splat():
+    from metal_gauss.train import init_params
+    torch.manual_seed(0)
+    a = init_params(_tiny_scene(), 300, "cpu")
+    torch.manual_seed(0)
+    b = init_params(_tiny_scene(), 300, "cpu", init_scale_mult=2.0)
+    assert torch.allclose(b["log_scales"] - a["log_scales"],
+                          torch.tensor(np.log(2.0), dtype=torch.float32), atol=1e-6)

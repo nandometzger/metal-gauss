@@ -118,7 +118,13 @@ def scene_extent(scene: Scene) -> float:
     return float(np.linalg.norm(C - C.mean(0), axis=1).max())
 
 
-def init_params(scene: Scene, budget: int, device: str) -> dict:
+def init_params(scene: Scene, budget: int, device: str, *,
+                init_opacity: float | None = None, init_scale_mult: float = 1.0) -> dict:
+    """Parameters for a run that starts from the scene's points.
+
+    `init_opacity` None keeps the historical logit of exactly -2.0 (opacity
+    0.119); `init_scale_mult` multiplies every initial size.
+    """
     pts = scene.points
     cols = scene.colors
     if len(pts) > budget:
@@ -147,14 +153,17 @@ def init_params(scene: Scene, budget: int, device: str) -> dict:
     sh = torch.zeros(budget, 16, 3, device=device)
     sh[:, 0] = (torch.tensor(cols, dtype=torch.float32, device=device) - 0.5) / C0
 
+    log_scales = torch.log(torch.tensor(
+        np.repeat(s0[:, None], 3, 1), dtype=torch.float32, device=device))
+    if init_scale_mult != 1.0:
+        log_scales = log_scales + math.log(init_scale_mult)
+    logit0 = -2.0 if init_opacity is None else math.log(init_opacity / (1.0 - init_opacity))
     return {
         "means": means.requires_grad_(True),
-        "log_scales": torch.log(torch.tensor(
-            np.repeat(s0[:, None], 3, 1), dtype=torch.float32, device=device)
-        ).requires_grad_(True),
+        "log_scales": log_scales.requires_grad_(True),
         "quats": torch.cat([torch.ones(budget, 1, device=device),
                             torch.zeros(budget, 3, device=device)], 1).requires_grad_(True),
-        "logit_opac": torch.full((budget,), -2.0, device=device).requires_grad_(True),
+        "logit_opac": torch.full((budget,), logit0, device=device).requires_grad_(True),
         "sh": sh.requires_grad_(True),
     }
 
@@ -614,7 +623,8 @@ def train(args) -> dict:
             print("  --filter-3d: a file exported under --filter-3d has it baked in, "
                   "and is now filtered twice")
     else:
-        p = init_params(scene, args.budget, device)
+        p = init_params(scene, args.budget, device, init_opacity=args.init_opacity,
+                        init_scale_mult=args.init_scale_mult)
     sh_floor = 0
     if init["source"] == "file":
         sh_floor = init["sh_degree_learnt"]
@@ -1250,6 +1260,11 @@ def main():
     ap.add_argument("--lr-quats", type=float, default=1e-3)
     ap.add_argument("--lr-sh-dc", type=float, default=2.5e-3,
                     help="SH DC colour; bands 1-3 use this / --sh-lr-div")
+    ap.add_argument("--init-opacity", type=float, default=None,
+                    help="opacity every splat starts at; unset keeps logit -2 "
+                         "(0.119)")
+    ap.add_argument("--init-scale-mult", type=float, default=1.0,
+                    help="multiply every initial splat size by this")
     ap.add_argument("--means-step", choices=["scene", "size"], default="scene",
                     help="scene: one position rate for every splat; size: each "
                          "splat's position step scaled by its size relative to "
