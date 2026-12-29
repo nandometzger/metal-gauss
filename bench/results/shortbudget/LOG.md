@@ -75,13 +75,40 @@ seconds per scene, variant vs control.
 | learning rates | `L5_1000` lr-scales=0.02 lr-scales-end=0.005 lr-opac=0.025 lr-sh-dc=0.005 late-lr-scale=0.1 | 1000 | +2.85 | [+1.57, +4.14] | ship +1.40 | 17.0 vs 18.4 | passes |
 | learning rates | `L2_500` lr-opac=0.025 | 500 | +0.81 | [+0.38, +1.24] | drums -0.13 | 5.6 vs 6.0 | passes |
 | learning rates | `L2_2000` lr-opac=0.025 | 2000 | +2.14 | [+1.09, +3.18] | ship +0.57 | 28.6 vs 34.1 | passes |
+| learning rates | `L2o05_1000` lr-opac=0.05 | 1000 | +4.30 | [+1.90, +6.70] | ship +1.03 | 14.4 vs 18.4 | passes |
+| capacity | `SA100k_L2_1000` start-active=100000 lr-opac=0.025 | 1000 | -3.68 | [-4.86, -2.51] | chair -5.81 | 17.7 vs 18.4 | fails |
+| learning rates | `L2o10_1000` lr-opac=0.1 | 1000 | +4.39 | [+1.98, +6.81] | ship +1.35 | 13.7 vs 18.4 | passes |
+| learning rates | `L2o05_500` lr-opac=0.05 | 500 | +1.13 | [+0.59, +1.67] | drums -0.14 | 5.4 vs 6.0 | passes |
+| learning rates | `L2o05_2000` lr-opac=0.05 | 2000 | +2.63 | [+1.31, +3.95] | hotdog +0.60 | 28.0 vs 34.1 | passes |
+| position steps | `MS_500` means-step=size | 500 | +0.12 | [+0.03, +0.20] | mic +0.02 | 6.2 vs 6.0 | passes |
+| capacity (on 5e-2) | `o5_B100k_500` lr-opac=0.05 budget=100000 | 500 | +1.51 | [+0.95, +2.08] | ship +0.41 | 7.5 vs 5.4 | passes |
+| capacity (on 5e-2) | `o5_B50k_1000` lr-opac=0.05 budget=50000 | 1000 | -1.08 | [-1.54, -0.62] | lego -1.92 | 11.4 vs 14.4 | fails |
+| capacity (on 5e-2) | `o5_B50k_2000` lr-opac=0.05 budget=50000 | 2000 | -1.03 | [-1.56, -0.50] | lego -2.47 | 21.9 vs 28.0 | fails |
+| position steps (on 5e-2) | `o5_MS_500` lr-opac=0.05 means-step=size | 500 | -0.15 | [-0.45, +0.16] | mic -0.93 | 5.6 vs 5.4 | fails |
+| position steps (on 5e-2) | `o5_MS_1000` lr-opac=0.05 means-step=size | 1000 | -0.11 | [-0.20, -0.02] | lego -0.24 | 14.7 vs 14.4 | fails |
+| position steps (on 5e-2) | `o5_MS_2000` lr-opac=0.05 means-step=size | 2000 | -0.08 | [-0.14, -0.02] | chair -0.23 | 29.4 vs 28.0 | fails |
+| initial state (on 5e-2) | `o5_IO05_1000` lr-opac=0.05 init-opacity=0.05 | 1000 | -0.15 | [-0.30, -0.00] | chair -0.43 | 13.8 vs 14.4 | fails |
+| initial state (on 5e-2) | `o5_IO30_1000` lr-opac=0.05 init-opacity=0.3 | 1000 | -0.75 | [-1.19, -0.31] | ficus -1.60 | 14.2 vs 14.4 | fails |
+| initial state (on 5e-2) | `o5_IO50_1000` lr-opac=0.05 init-opacity=0.5 | 1000 | -0.73 | [-1.11, -0.35] | ficus -1.36 | 14.1 vs 14.4 | fails |
+| initial state (on 5e-2) | `o5_IS05_1000` lr-opac=0.05 init-scale-mult=0.5 | 1000 | +0.12 | [-0.30, +0.53] | hotdog -0.51 | 13.7 vs 14.4 | fails |
+| initial state (on 5e-2) | `o5_IS20_1000` lr-opac=0.05 init-scale-mult=2.0 | 1000 | -2.79 | [-4.74, -0.83] | mic -8.25 | 14.1 vs 14.4 | fails |
+| learning rates (on 5e-2) | `o5_L3_1000` lr-opac=0.05 lr-sh-dc=0.005 | 1000 | +0.20 | [+0.09, +0.31] | ficus +0.07 | 14.3 vs 14.4 | passes |
+| capacity (on 5e-2) | `o5_B50k_500` lr-opac=0.05 budget=50000 | 500 | +0.82 | [+0.43, +1.22] | materials +0.27 | 6.0 vs 5.4 | passes |
+| learning rates (on 5e-2) | `o5_L3_500` lr-opac=0.05 lr-sh-dc=0.005 | 500 | +0.30 | [+0.12, +0.48] | ship +0.03 | 5.4 vs 5.4 | passes |
+| learning rates (on 5e-2) | `o5_L3_2000` lr-opac=0.05 lr-sh-dc=0.005 | 2000 | +0.27 | [+0.16, +0.38] | drums +0.11 | 28.0 vs 28.0 | passes |
 
-### Reading so far
+Rows marked "(on 5e-2)" are compared with the opacity-rate-5e-2 run at the
+same steps (`L2o05_<steps>`), not with the unchanged trainer: once that rate
+had passed, the unchanged trainer's 1000-step regime (the dip, and the A/A
+noise) was an artefact of the rate being left behind.
+
+### Reading
 
 * **Opacity learning rate 2.5e-2 (`L2`) passes at all three rungs**, with
   every scene gaining at 1000 and 2000 steps and the worst at 500 (drums
-  -0.13) inside the A/A noise there. It is also faster: fewer, more decisive
-  splats mean fewer tile intersections. At 1000 steps it scores 27.45, above
+  -0.13) inside the A/A noise there. It is also faster (14.8 vs 18.4 s per scene
+  at 1000 steps); not yet measured why, the guess is fewer half-transparent
+  splats and so fewer tile intersections. At 1000 steps it scores 27.45, above
   the unchanged trainer at 2000 (27.01).
 * Adding the faster, decaying scales rate (`L1`) costs ficus about 3 dB, both
   alone and on top of `L2` (`L4` vs `L2`: -0.62, ficus -3.04); the late
@@ -90,5 +117,37 @@ seconds per scene, variant vs control.
   steps and 17.4 at 2000, on every scene. spirula-studio trains 100k
   splats active from step 0 to 23.8 dB on lego at 500 steps, so this is a
   weakness of this trainer, not of the setting.
-* Capacity: fewer splats help ficus and mic (+4 to +5 dB at 1000) and cost
-  hotdog, lego and ship. Neither 30k nor 50k passes.
+* Capacity: on the old rate fewer splats help ficus and mic (+4 to +5 dB at
+  1000) and cost hotdog, lego and ship; neither 30k nor 50k passes. On the
+  5e-2 rate fewer splats lose everywhere (50k: -1.1 at 1000 and -1.0 at
+  2000), so the 1000-step dip was the opacity rate, not `auto_budget`.
+  More splats at 500 steps (100k: +1.51 at equal steps) cost 39% more time,
+  and at equal time tie the 30k base run for 700 steps (24.63 vs 24.64 at
+  7.5 s per scene, `o5_t700`). 50k at 500 steps is perhaps +0.4 at equal time
+  by interpolating between 500 and 700 steps: too small and too indirect to
+  change `auto_budget` on. **No capacity change.**
+* Opacity rate: 5e-2 beats 2.5e-2 at every rung (+0.32, +0.41, +0.50) and
+  1e-1 is flat against 5e-2 (+0.09 at 1000). 5e-2 is the lowest rate on the
+  plateau.
+* **Colour rate 5e-3 on the 5e-2 base passes at all three rungs** (+0.30,
+  +0.20, +0.27, every scene up). On the old base it did not (+0.62 at 1000,
+  hotdog -0.39), another reading confounded by the 1000-step regime.
+* Size-scaled position steps: +0.12 at 500 on the old base, -0.15, -0.11 and
+  -0.08 on the 5e-2 base. Rejected.
+* Initial state: opacity 0.05, 0.3 and 0.5 all lose to 0.119 (-0.15, -0.75,
+  -0.73), size x0.5 is mixed (+0.12, hotdog -0.51), x2 loses badly (-2.79,
+  mic -8.25). The defaults stay.
+
+### The combination
+
+`lr-opac 5e-2` + `lr-sh-dc 5e-3` (`o5_L3_<steps>`) against the unchanged
+trainer:
+
+| steps | control | combination | gain | 95% interval | worst scene |
+|---|---|---|---|---|---|
+| 500 | 21.99 | 23.42 | +1.43 | [+0.94, +1.91] | drums +0.36 |
+| 1000 | 23.55 | 28.06 | +4.51 | [+2.14, +6.88] | ship +1.27 |
+| 2000 | 27.01 | 29.92 | +2.90 | [+1.59, +4.21] | ship +1.14 |
+
+Every scene gains at every rung. Confirmation at 4000, 7000 and 15000 steps
+follows.
