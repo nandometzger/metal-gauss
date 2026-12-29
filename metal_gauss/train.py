@@ -284,6 +284,30 @@ def lr_multipliers(step: int, steps: int, *, lr_scales: float,
     return {"scales": scales, "late": late}
 
 
+def size_scaled_step(old: torch.Tensor, new: torch.Tensor, log_scales: torch.Tensor,
+                     active: int) -> torch.Tensor:
+    """Rescale each active splat's position step by its size relative to the median.
+
+    The optimizer moved row i from old[i] to new[i]; this keeps the direction
+    and scales the length by mean(size_i) / median(mean(size)), clamped to
+    [0.1, 10], so a splat moves in proportion to how big it is rather than by
+    one scene-wide rate. Rows at and past `active` keep what the optimizer wrote.
+    """
+    size = torch.exp(log_scales[:active]).mean(1)
+    f = (size / size.median()).clamp(0.1, 10.0)
+    out = new.clone()
+    out[:active] = old[:active] + (new[:active] - old[:active]) * f[:, None]
+    return out
+
+
+def means_after_step(mode: str, old: torch.Tensor, new: torch.Tensor,
+                     log_scales: torch.Tensor, active: int) -> torch.Tensor:
+    """The positions after an optimizer step under --means-step."""
+    if mode == "scene":
+        return new
+    return size_scaled_step(old, new, log_scales, active)
+
+
 def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
                    lr_scales: float = 5e-3, lr_quats: float = 1e-3,
                    lr_sh_dc: float = 2.5e-3,
@@ -789,7 +813,13 @@ def train(args) -> dict:
 
         opt.zero_grad(set_to_none=True) if not args.selective_adam else opt.zero_grad()
         loss.backward()
+        means_before = p["means"].detach().clone() if args.means_step != "scene" else None
         opt.step(info["valid_mask"]) if args.selective_adam else opt.step()
+        if means_before is not None:
+            with torch.no_grad():
+                p["means"].copy_(means_after_step(args.means_step, means_before,
+                                                  p["means"].detach(),
+                                                  p["log_scales"].detach(), active))
 
         if args.densify_weight != "opacity":
             with torch.no_grad():
@@ -1220,6 +1250,10 @@ def main():
     ap.add_argument("--lr-quats", type=float, default=1e-3)
     ap.add_argument("--lr-sh-dc", type=float, default=2.5e-3,
                     help="SH DC colour; bands 1-3 use this / --sh-lr-div")
+    ap.add_argument("--means-step", choices=["scene", "size"], default="scene",
+                    help="scene: one position rate for every splat; size: each "
+                         "splat's position step scaled by its size relative to "
+                         "the median, clamped to [0.1, 10]")
     ap.add_argument("--late-lr-scale", type=float, default=1.0,
                     help="multiply every LR by this after --late-lr-start")
     ap.add_argument("--late-lr-start", type=float, default=0.85,

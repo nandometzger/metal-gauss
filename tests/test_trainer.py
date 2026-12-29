@@ -573,3 +573,41 @@ def test_defaults_make_every_multiplier_one():
         m = lr_multipliers(step, 1000, lr_scales=5e-3, lr_scales_end=None,
                            late_lr_scale=1.0, late_lr_start=0.85)
         assert m == {"scales": 5e-3, "late": 1.0}
+
+
+# --------------------------------------------------------------------------
+# Position steps scaled to each splat's size: a splat's position step in
+# proportion to its own size relative to the median, clamped to [0.1, 10].
+# --------------------------------------------------------------------------
+
+def _moves(sizes, active=None):
+    from metal_gauss.train import size_scaled_step
+    n = len(sizes)
+    old = torch.zeros(n, 3)
+    new = torch.ones(n, 3)                         # Adam moved every row by 1
+    log_scales = torch.log(torch.tensor(sizes, dtype=torch.float32))[:, None].repeat(1, 3)
+    out = size_scaled_step(old, new, log_scales, n if active is None else active)
+    return (out - old)[:, 0]
+
+
+def test_a_splat_twice_the_median_size_moves_twice_as_far():
+    d = _moves([1.0, 2.0, 4.0])
+    assert d[2] / d[1] == pytest.approx(2.0)
+    assert d[1] == pytest.approx(1.0)
+
+
+def test_the_size_scaling_is_clamped_to_ten():
+    d = _moves([1.0, 1.0, 100.0])
+    assert d[2] == pytest.approx(10.0)
+
+
+def test_inactive_rows_keep_what_the_optimizer_wrote():
+    d = _moves([1.0, 2.0, 50.0], active=2)
+    assert d[2] == pytest.approx(1.0)
+
+
+def test_scene_mode_leaves_the_optimizer_step_alone():
+    from metal_gauss.train import means_after_step
+    old, new = torch.zeros(4, 3), torch.randn(4, 3)
+    out = means_after_step("scene", old, new, torch.randn(4, 3), 4)
+    assert out is new
