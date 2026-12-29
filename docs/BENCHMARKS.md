@@ -199,7 +199,9 @@ and 3 000 steps to fill the gaps between rungs:
 *8-scene mean PSNR on the official test views, one run per cell
 (`bench/results/sweep8_sb/`, build d3c3daf). The December runs were on an idle
 machine at night, the new ones in the daytime with nothing else on the GPU;
-the new defaults are faster at every rung regardless.*
+the new defaults are faster at every rung regardless. The rows say
+`dirty: true` because the sweep wrote its own results into the checkout it
+measured; no tracked file there differed from d3c3daf.*
 
 The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps:
 ficus, chair and mic fell on the test split in December (ficus 21.46 to
