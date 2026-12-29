@@ -181,11 +181,33 @@ time per scene is lower at every rung (by 9-22 % up to 4 000 steps) except
 7 000, where it is 3.5 % higher. The screening behind it, the
 rejected ideas and the noise floor are in `bench/results/shortbudget/LOG.md`.*
 
-The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps on
-ficus and mic on the validation split: with it raised, every scene gains
-from 500 to 1 000 steps there. The test split, where chair also fell, has not
-been re-run at the new defaults yet; the tables above will be updated by that
-re-run.
+On the **test** split, with the same harness as the December sweep
+(`bench/compare/pareto.py`, scored by `bench/compare/score_ply.py`), plus 700
+and 3 000 steps to fill the gaps between rungs:
+
+| steps | December | new defaults | gain | worst scene | s/scene, December | s/scene, new |
+|---:|---:|---:|---:|---|---:|---:|
+| 500 | 21.55 | 22.94 | +1.39 | drums +0.15 | 9 | 8 |
+| 700 | — | 24.38 | | | | 10 |
+| 1 000 | 22.82 | 27.63 | +4.80 | ship +1.49 | 22 | 16 |
+| 2 000 | 26.33 | 29.50 | +3.17 | ship +1.31 | 38 | 29 |
+| 3 000 | — | 30.84 | | | | 43 |
+| 4 000 | 28.80 | 31.72 | +2.92 | ship +1.20 | 68 | 58 |
+| 7 000 | 30.32 | 32.63 | +2.31 | drums +0.80 | 112 | 103 |
+| 15 000 | 31.93 | 33.11 | +1.18 | hotdog -0.23 | 265 | 240 |
+
+*8-scene mean PSNR on the official test views, one run per cell
+(`bench/results/sweep8_sb/`, build d3c3daf). The December runs were on an idle
+machine at night, the new ones in the daytime with nothing else on the GPU;
+the new defaults are faster at every rung regardless.*
+
+The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps:
+ficus, chair and mic fell on the test split in December (ficus 21.46 to
+19.16), and all three now rise (ficus 22.83 to 29.18, chair 23.74 to 29.20,
+mic 26.33 to 29.38). The one cell that loses is hotdog at 15 000 steps, by
+0.23 dB in a single run, not repeated; the run-to-run noise at 15 000 steps
+has not been measured. The tables above, and the README's, still show the
+December numbers until they are rebuilt with the other trainers.
 
 ## The full 8-scene ladder
 
