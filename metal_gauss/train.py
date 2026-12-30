@@ -1360,10 +1360,13 @@ def main():
                          "and 7,000 steps for the same PSNR (+0.01 and +0.05 dB). "
                          "0 is exact throughout; evaluation is always exact.")
     ap.add_argument("--relocate-sample-position", action=argparse.BooleanOptionalAction,
-                    default=False,
+                    default=True,
                     help="place each relocated or grown copy at a draw from its own "
                          "gaussian instead of exactly on its target (arXiv "
-                         "2610.13541). Off by default: not yet measured here.")
+                         "2610.13541). On the 8 NeRF-synthetic scenes (validation "
+                         "views) +0.58 dB at 2,000 steps and +0.26 dB at 7,000, "
+                         "every scene better at both. --no-relocate-sample-position "
+                         "is the 3DGS-MCMC placement.")
     ap.add_argument("--filter-3d", action="store_true",
                     help="Mip-Splatting's 3D smoothing filter: band-limit each "
                          "gaussian to the sampling rate of the views that see "
