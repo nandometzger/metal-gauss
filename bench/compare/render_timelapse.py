@@ -1,7 +1,7 @@
 """Render every checkpoint from ONE held-out camera and score it.
 
 Produces the frames for the side-by-side convergence animation: a single
-camera, three implementations, indexed by wall-clock. Same camera for all three
+camera, every lane, indexed by wall-clock. Same camera for every lane
 -- comparing different viewpoints would be meaningless, and it is the kind of
 thing that is easy to get wrong silently, so the camera index is recorded in
 the output.
@@ -30,11 +30,25 @@ from metal_gauss.train import _gaussian_kernel    # noqa: E402
 from metal_gauss.train import ssim as ssim_metal  # noqa: E402
 
 
+def undominated(rows: list[dict]) -> list[dict]:
+    """rows without the ladder runs a longer run of the same lane beat to the finish.
+
+    A frame is the most you have at its time. Runs of a ladder do not always
+    finish in step order (Brush's 8500-step run took 274.5 s, its 7000-step run
+    285.0 s), and shown by finishing time the panel would fall back to the
+    shorter run. Rows without a step count (one run's checkpoints) are kept.
+    """
+    def beaten(r):
+        return "iters" in r and any(
+            o is not r and o.get("impl") == r["impl"] and "iters" in o and "ply" in o
+            and o["iters"] > r["iters"] and o["t"] <= r["t"] for o in rows)
+    return [r for r in rows if "ply" not in r or not beaten(r)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--inputs", nargs="*",
-                    default=[str(ROOT / "bench" / "results" / "timelapse.json"),
-                             str(ROOT / "bench" / "results" / "timelapse_msplat.json")])
+                    default=[str(ROOT / "bench" / "results" / "timelapse.json")])
     ap.add_argument("--scene", default=str(ROOT / "data" / "nerf_synthetic" / "lego"))
     ap.add_argument("--view", type=int, default=0,
                     help="held-out camera shown in the panels")
@@ -82,7 +96,12 @@ def main():
         if not p.exists():
             print(f"  {p.name}: MISSING, skipped"); continue
         d = json.loads(p.read_text())
+        kept = undominated(d["rows"])
         for r in d["rows"]:
+            if not any(r is k for k in kept):
+                print(f"  {r['impl']:<12} {r['iters']:>6} steps at {r['t']:.1f}s: not shown, "
+                      f"a longer run had finished by then")
+        for r in kept:
             if "done_at" in r:
                 done[r["impl"]] = r["done_at"]; continue
             ply = Path(r["ply"])
@@ -121,7 +140,8 @@ def main():
             buf = Path("/tmp/_frame.jpg")
             Image.fromarray(arr).save(buf, quality=a.quality)
             b64 = base64.b64encode(buf.read_bytes()).decode("ascii")
-            rows.append({"impl": r["impl"], "t": r["t"], "psnr": round(psnr, 3),
+            rows.append({"impl": r["impl"], "t": r["t"], "iters": r.get("iters"),
+                         "psnr": round(psnr, 3),
                          "ssim": round(ss, 5), "n": int(len(sp)), "jpg": b64})
             print(f"  {r['impl']:<12} t={r['t']:7.1f}s  PSNR {psnr:6.2f}  "
                   f"SSIM {ss:.4f}  {len(sp):>7,} splats", flush=True)

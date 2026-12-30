@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -176,8 +177,168 @@ def table_pareto(fn: str = "pareto_all.json") -> str:
     return "\n".join(lines)
 
 
-def table_margin(fn: str = "sweep8_v2") -> str:
-    """Paired per-scene margin, metal-gauss minus each competitor.
+# Where each trainer's 8-scene ladder lives: metal-gauss at its current
+# defaults (#76), LichtFeld at its dev build (#77), the other three from the
+# December re-measure (#75). One machine, measured 27-29 December 2026.
+FRONT = [("metal-gauss", [("sweep8_sb", "metal-gauss")]),
+         ("spirula", [("sweep8_v2", "spirula")]),
+         ("LichtFeld (dev)", [("sweep8_lf", "lichtfeld")]),
+         ("msplat", [("sweep8_v2", "msplat-stock"), ("sweep8_v2", "msplat-scaled")]),
+         ("Brush", [("sweep8_v2", "brush")])]
+
+
+def _ok_rows(root: Path, scene: str, impl: str) -> list:
+    f = root / f"{scene}_{impl}.json"
+    if not f.exists():
+        return []
+    return [r for r in json.loads(f.read_text())["rows"]
+            if r.get("ok") and r.get("psnr") is not None]
+
+
+def mean_front(sources, root: Path = RESULTS, scenes=SCENES) -> list:
+    """(mean wall_s, mean PSNR) of every step count measured on ALL scenes,
+    from any of `sources`, keeping only runs that beat every cheaper run: the
+    best-by-budget line the README's figure draws."""
+    pts = []
+    for d, impl in sources:
+        by = {}
+        for sc in scenes:
+            for r in _ok_rows(root / d, sc, impl):
+                by.setdefault(r["iters"], {})[sc] = r
+        for per in by.values():
+            if len(per) == len(scenes):          # never average a partial set
+                pts.append((sum(r["wall_s"] for r in per.values()) / len(scenes),
+                            sum(r["psnr"] for r in per.values()) / len(scenes)))
+    front, best = [], -math.inf
+    for t, q in sorted(pts):
+        if q > best:
+            front.append((t, q))
+            best = q
+    return front
+
+
+def time_to_reach(front: list, q: float) -> tuple:
+    """(seconds to reach PSNR q along `front`, exact). Between two measured runs
+    the time is interpolated on a log axis, as the figure's lines are drawn.
+    exact is False when the cheapest run measured already beats q, so the true
+    time is at most that; (None, True) when no run reached q."""
+    if not front:
+        return None, True
+    if q < front[0][1]:
+        return front[0][0], False
+    if q == front[0][1]:
+        return front[0][0], True
+    for (ta, qa), (tb, qb) in zip(front, front[1:]):
+        if qa < q <= qb:
+            return ta * (tb / ta) ** ((q - qa) / (qb - qa)), True
+    return None, True
+
+
+SPEED_LEVELS = (26, 28, 30, 31, 32, 33)
+BUDGETS = [0.5, 1, 3, 6, 15, 30]
+FULL_NAME = {"spirula": "spirula-studio", "LichtFeld (dev)": "LichtFeld Studio (dev)"}
+
+
+def _budget_label(b: float) -> str:
+    return f"{b:g} min" if b >= 1 else f"{b * 60:g} s"
+
+
+def budget_values() -> dict:
+    """{budget in minutes: [8-scene mean of each scene's best run within it, per
+    FRONT column, None where a scene has nothing that fast]}."""
+    out = {}
+    for b in BUDGETS:
+        vals = []
+        for _, srcs in FRONT:
+            per = []
+            for sc in SCENES:
+                cand = [r["psnr"] for d, impl in srcs for r in _ok_rows(RESULTS / d, sc, impl)
+                        if r["wall_s"] <= b * 60]
+                if cand:
+                    per.append(max(cand))
+            vals.append(sum(per) / len(per) if len(per) == len(SCENES) else None)
+        out[b] = vals
+    return out
+
+
+# A lead smaller than this is "level": it is under the per-scene run-to-run
+# noise of either trainer (metal-gauss 0.22 dB; spirula 0.15-1.27, see
+# NEGATIVE_RESULTS.md), so one run per cell cannot order the two.
+LEVEL_DB = 0.3
+
+
+def budget_standing() -> dict:
+    """{budget: (kind, rival column, metal-gauss value, rival value)} against
+    the best other trainer in the budget table: "ahead" by LEVEL_DB or more,
+    "level" within it either way, else "behind"."""
+    names = [c for c, _ in FRONT]
+    out = {}
+    for b, v in budget_values().items():
+        theirs, rival = max((v[k], names[k]) for k in range(1, len(v)) if v[k] is not None)
+        mine = v[0]
+        if mine is None or mine - theirs <= -LEVEL_DB:
+            kind = "behind"
+        else:
+            kind = "ahead" if mine - theirs >= LEVEL_DB else "level"
+        out[b] = (kind, rival, mine, theirs)
+    return out
+
+
+def _standing_text(subject: str, level: str = "level with") -> str:
+    """'<subject> every budget from A to B**, level with X at C (...). Given D,
+    X is ahead: ...' -- the budget table in words, bold on the claim."""
+    st = budget_standing()
+    ahead = [b for b in BUDGETS if st[b][0] == "ahead"]
+    if not ahead or ahead != BUDGETS[:len(ahead)]:
+        return (f"{subject} {len(ahead)} of the {len(BUDGETS)} budgets** in the budget "
+                f"table, mean over the 8 NeRF-synthetic scenes.")
+    txt = (f"{subject} every budget from {_budget_label(ahead[0])} to "
+           f"{_budget_label(ahead[-1])}**")
+    rest = BUDGETS[len(ahead):]
+    for b in (b for b in rest if st[b][0] == "level"):
+        _, rival, mine, theirs = st[b]
+        txt += (f", and {level} {FULL_NAME.get(rival, rival)} at {_budget_label(b)} "
+                f"({mine:.1f} against {theirs:.1f} dB, inside run-to-run noise)")
+    txt += "."
+    for b in rest:
+        kind, rival, mine, theirs = st[b]
+        if kind == "behind":
+            txt += (f" Given {_budget_label(b)}, {FULL_NAME.get(rival, rival)} is ahead: "
+                    f"{theirs:.1f} dB against {mine:.1f}.")
+    return txt
+
+
+def table_headline() -> str:
+    """The two claims the README leads with, computed from the same results as
+    the budget and speed tables, so CI catches them going stale."""
+    lines = ["- " + _standing_text("**Best quality at")]
+    mg = mean_front(FRONT[0][1])
+
+    def ratios(src):
+        f = mean_front(src)
+        r = [time_to_reach(f, q)[0] / time_to_reach(mg, q)[0] for q in SPEED_LEVELS
+             if time_to_reach(f, q)[0] and time_to_reach(mg, q)[0]]
+        return f"{min(r):.1f}–{max(r):.1f}×" if min(r) != max(r) else f"{r[0]:.1f}×"
+
+    src = dict(FRONT)
+    lines.append(f"- **The same quality sooner:** it reaches each quality level in the speed "
+                 f"table {ratios(src['spirula'])} sooner than spirula-studio and "
+                 f"{ratios(src['LichtFeld (dev)'])} sooner than LichtFeld Studio's dev build.")
+    return "\n".join(lines)
+
+
+MARGIN_RUNGS = (500, 4000, 7000, 15000)
+
+
+def _best_at(scene: str, srcs, iters: int):
+    vals = [r["psnr"] for d, impl in srcs for r in _ok_rows(RESULTS / d, scene, impl)
+            if r["iters"] == iters]
+    return max(vals) if vals else None
+
+
+def margin_rows() -> list:
+    """Paired per-scene margin, current metal-gauss minus each other trainer,
+    at each of MARGIN_RUNGS that both ran on all 8 scenes.
 
     Paired is the point. Each implementation ran the SAME eight scenes, so the
     right uncertainty is the spread of the per-scene difference, not the spread
@@ -185,49 +346,80 @@ def table_margin(fn: str = "sweep8_v2") -> str:
     would make every series overlap, implying no difference where there is a
     large one.
 
-    95% CI is Student-t with 7 degrees of freedom (t = 2.365).
+    95% CI is Student-t with 7 degrees of freedom (t = 2.365). msplat takes its
+    better variant per scene. Read by the forest plot too (plot_margin.py).
     """
-    import json as _json
-    root = RESULTS / fn
-    scenes = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
-
-    def best(scene, key, iters):
-        keys = ["msplat-stock", "msplat-scaled"] if key == "msplat" else [key]
-        vals = []
-        for k in keys:
-            f = root / f"{scene}_{k}.json"
-            if not f.exists():
-                continue
-            vals += [r["psnr"] for r in _json.loads(f.read_text())["rows"]
-                     if r.get("ok") and r.get("psnr") is not None and r["iters"] == iters]
-        return max(vals) if vals else None
-
-    out = ["| vs | iters | mean Δ | 95% CI | scenes won |", "|---|---:|---:|---|---:|"]
-    for key, label in (("spirula", "spirula-studio"), ("brush", "Brush"),
-                       ("msplat", "msplat")):
-        for n in (500, 7000, 15000):
+    mine = FRONT[0][1]
+    rows = []
+    for col, srcs in FRONT[1:]:
+        for n in MARGIN_RUNGS:
             d = []
-            for sc in scenes:
-                a, b = best(sc, "metal-gauss", n), best(sc, key, n)
+            for sc in SCENES:
+                a, b = _best_at(sc, mine, n), _best_at(sc, srcs, n)
                 if a is not None and b is not None:
                     d.append(a - b)
-            if len(d) != len(scenes):
+            if len(d) != len(SCENES):
                 continue
             m = sum(d) / len(d)
-            var = sum((x - m) ** 2 for x in d) / (len(d) - 1)
-            sem = (var / len(d)) ** 0.5
-            lo, hi = m - 2.365 * sem, m + 2.365 * sem
-            ci = f"[{lo:+.2f}, {hi:+.2f}]"
-            if lo <= 0 <= hi:
-                ci = f"**{ci}** — includes 0"
-            out.append(f"| {label} | {n:,} | {m:+.2f} dB | {ci} | {sum(1 for x in d if x > 0)}/8 |")
-    out += ["", "*Per-scene difference across all 8 scenes, 95% CI from Student-t "
-                "(df 7). A CI containing zero means the quality margin at that "
-                "point is not resolved by 8 scenes, whatever the mean says.*"]
+            sem = (sum((x - m) ** 2 for x in d) / (len(d) - 1) / len(d)) ** 0.5
+            rows.append({"column": col, "label": FULL_NAME.get(col, col), "n": n, "m": m,
+                         "lo": m - 2.365 * sem, "hi": m + 2.365 * sem,
+                         "won": sum(1 for x in d if x > 0)})
+    return rows
+
+
+def table_margin() -> str:
+    out = ["| vs | iters | mean Δ | 95% CI | scenes won |", "|---|---:|---:|---|---:|"]
+    for r in margin_rows():
+        ci = f"[{r['lo']:+.2f}, {r['hi']:+.2f}]"
+        if r["lo"] <= 0 <= r["hi"]:
+            ci = f"**{ci}** — includes 0"
+        out.append(f"| {r['label']} | {r['n']:,} | {r['m']:+.2f} dB | {ci} | {r['won']}/8 |")
+    out += ["", "*Current metal-gauss defaults minus each trainer at the same step count, "
+                "per scene across all 8 scenes, 95% CI from Student-t (df 7); msplat takes "
+                "its better variant per scene. A CI containing zero means the quality margin "
+                "at that point is not resolved by 8 scenes, whatever the mean says. Equal "
+                "steps are not equal time: see the budget table for that.*"]
     return "\n".join(out)
 
 
-def table_budget(fn: str = "sweep8_v2") -> str:
+def _fmt_t(t: float) -> str:
+    return f"{t:.0f} s" if t < 60 else f"{t / 60:.1f} min"
+
+
+def table_speed() -> str:
+    """How long each trainer takes to reach a quality level: the budget table
+    read the other way. metal-gauss's previous defaults are compared in
+    docs/BENCHMARKS.md (short-budget defaults), not here."""
+    cols = FRONT
+    fronts = [mean_front(src) for _, src in cols]
+    out = ["| to reach | " + " | ".join(c for c, _ in cols) + " |",
+           "|---|" + "---:|" * len(cols)]
+    for q in SPEED_LEVELS:
+        got = [time_to_reach(f, q) for f in fronts]
+        mg = got[0][0]
+        fastest = min((t for t, _ in got if t is not None), default=None)
+        cells = []
+        for k, (t, exact) in enumerate(got):
+            if t is None:
+                cells.append("—")
+                continue
+            c = ("" if exact else "≤ ") + _fmt_t(t)
+            if t == fastest:
+                c = f"**{c}**"
+            if k and mg is not None:
+                c += f" ({t / mg:.1f}×)"
+            cells.append(c)
+        out.append(f"| {q} dB | " + " | ".join(cells) + " |")
+    out += ["", "*Time to reach each 8-scene-mean PSNR, read off the lines in the figure "
+                "below: between two measured runs, interpolated on a log-time axis. In "
+                "brackets, how many times as long as metal-gauss takes. Em dash: no run "
+                "measured reaches it (metal-gauss's longest, 15,000 steps, reaches "
+                f"{fronts[0][-1][1]:.1f} dB).*"]
+    return "\n".join(out)
+
+
+def table_budget() -> str:
     """Best 8-scene-mean PSNR reachable inside a given wall-clock budget.
 
     The full ladder (table_pareto_scenes) is 30 interleaved rows, which is
@@ -236,36 +428,11 @@ def table_budget(fn: str = "sweep8_v2") -> str:
     directly: for each budget, the best each implementation manages without
     exceeding it, taking msplat's better variant at each point.
     """
-    import json as _json
-    root = RESULTS / fn
-    scenes = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
-    cols = [("metal-gauss", ["metal-gauss"]), ("msplat", ["msplat-stock", "msplat-scaled"]),
-            ("Brush", ["brush"]), ("spirula", ["spirula"])]
-    budgets = [0.5, 1, 3, 6, 15, 30]
-
-    def rows_for(scene, impl):
-        f = root / f"{scene}_{impl}.json"
-        if not f.exists():
-            return []
-        return [r for r in _json.loads(f.read_text())["rows"]
-                if r.get("ok") and r.get("psnr") is not None]
-
+    cols = FRONT
     out = ["| you have | " + " | ".join(c for c, _ in cols) + " |",
            "|---|" + "---:|" * len(cols)]
-    for b in budgets:
+    for b, vals in budget_values().items():
         cells = []
-        best_val = None
-        vals = []
-        for _, impls in cols:
-            # Mean over scenes of the best each scene reaches within budget.
-            per = []
-            for sc in scenes:
-                cand = [r["psnr"] for i in impls for r in rows_for(sc, i)
-                        if r["wall_s"] <= b * 60]
-                if cand:
-                    per.append(max(cand))
-            v = sum(per) / len(per) if len(per) == len(scenes) else None
-            vals.append(v)
         best_val = max([v for v in vals if v is not None], default=None)
         for v in vals:
             cells.append("—" if v is None
@@ -273,7 +440,8 @@ def table_budget(fn: str = "sweep8_v2") -> str:
         label = f"{b:g} min" if b >= 1 else f"{b*60:g} s"
         out.append(f"| {label} | " + " | ".join(cells) + " |")
     out += ["", "*Best 8-scene-mean PSNR reachable without exceeding each budget; "
-                "msplat takes its better variant at each point. Em dash means the "
+                "msplat takes its better variant at each point. LichtFeld (dev) is a "
+                "development snapshot of LichtFeld Studio, not a release. Em dash means the "
                 "implementation produces nothing within that budget on all 8 scenes. "
                 "Full per-rung ladder in [docs/BENCHMARKS.md]"
                 "(https://github.com/nandometzger/metal-gauss/blob/main/"
@@ -339,7 +507,72 @@ def table_fastend(fn: str = "fastend8", was: str = "sweep8") -> str:
     return "\n".join(out)
 
 
-def table_pareto_scenes(fn: str = "sweep8_v2") -> str:
+LINKS = {"spirula-studio": "https://github.com/harry7557558/spirula-studio",
+         "LichtFeld Studio (dev)": "https://github.com/MrNeRF/LichtFeld-Studio",
+         "Brush": "https://github.com/ArthurBrussee/brush",
+         "msplat (both variants)": "https://github.com/rayanht/msplat"}
+
+
+def _ladder_series():
+    """(label, sweep, impl) per line of the 8-scene ladder: msplat's two
+    variants separately, as the figure draws them."""
+    out = []
+    for col, srcs in FRONT:
+        for d, impl in srcs:
+            label = FULL_NAME.get(col, col)
+            if impl.startswith("msplat-"):
+                label = f"msplat ({impl.split('-', 1)[1]})"
+            out.append((label, d, impl))
+    return out
+
+
+def dominance_counts() -> dict:
+    """{trainer: (dominated on PSNR, dominated on PSNR and SSIM, points)}: how
+    many of its measured runs some current metal-gauss run on the same scene
+    beats on wall-clock and PSNR (and SSIM), never worse on either, better on
+    one. Every scene's every run counts, partial rungs included.
+
+    Both counts are reported. Adding an axis can only make domination
+    harder, so quoting the PSNR-only figure alone would overstate it.
+    """
+    md, mi = FRONT[0][1][0]
+
+    def dom(scene, d, impl, two_metric):
+        mine = _ok_rows(RESULTS / md, scene, mi)
+        theirs = _ok_rows(RESULTS / d, scene, impl)
+        n = sum(1 for p in theirs
+                if any(m["wall_s"] <= p["wall_s"] and m["psnr"] >= p["psnr"]
+                       and (not two_metric or m["ssim"] >= p["ssim"])
+                       and (m["wall_s"] < p["wall_s"] or m["psnr"] > p["psnr"])
+                       for m in mine))
+        return n, len(theirs)
+
+    out = {}
+    for col, srcs in FRONT[1:]:
+        label = "msplat (both variants)" if col == "msplat" else FULL_NAME.get(col, col)
+        p = ps = n = 0
+        for sc in SCENES:
+            for d, impl in srcs:
+                a, k = dom(sc, d, impl, False)
+                b, _ = dom(sc, d, impl, True)
+                p, ps, n = p + a, ps + b, n + k
+        out[label] = (p, ps, n)
+    return out
+
+
+def table_dominance() -> str:
+    """The opening claim of docs/BENCHMARKS.md, from the same runs as the ladder."""
+    parts = ", ".join(f"[{k}]({LINKS[k]}) **{p}/{n} · {ps}/{n}**"
+                      for k, (p, ps, n) in dominance_counts().items())
+    line = ("Runs of each trainer that a run of metal-gauss at its current defaults "
+            "dominates (faster **and** better on the same scene), on PSNR / on PSNR and "
+            f"SSIM: {parts}.")
+    lead_line = _standing_text("**metal-gauss has the best 8-scene mean at",
+                               level="is level with")
+    return line + "\n\n" + lead_line
+
+
+def table_pareto_scenes() -> str:
     """The competitor front averaged over all 8 NeRF-synthetic scenes.
 
     This replaces a lego-only front. A single scene cannot separate an
@@ -351,82 +584,78 @@ def table_pareto_scenes(fn: str = "sweep8_v2") -> str:
     resolution far longer, so it is 3-6x faster and much weaker -- and collapsing
     them would hide the only region either of them wins.
     """
-    import json as _json
-    root = RESULTS / fn
-    scenes = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
-    impls = [("metal-gauss", "metal-gauss"), ("spirula", "spirula-studio"),
-             ("brush", "brush"), ("msplat-scaled", "msplat (scaled)"),
-             ("msplat-stock", "msplat (stock)")]
-    rungs = [500, 1000, 2000, 4000, 7000, 15000]
-
-    def rows_for(scene, impl):
-        f = root / f"{scene}_{impl}.json"
-        if not f.exists():
-            return []
-        return [r for r in _json.loads(f.read_text())["rows"]
-                if r.get("ok") and r.get("psnr") is not None]
-
     out = ["| implementation | iters | wall (8-scene mean) | PSNR | SSIM |",
            "|---|---:|---:|---:|---:|"]
     body = []
-    for impl, label in impls:
-        for n in rungs:
-            vals = [(r["wall_s"], r["psnr"], r["ssim"]) for sc in scenes
-                    for r in rows_for(sc, impl) if r["iters"] == n
-                    and r.get("ssim") is not None]
-            if len(vals) < len(scenes):
+    for label, d, impl in _ladder_series():
+        by = {}
+        for sc in SCENES:
+            for r in _ok_rows(RESULTS / d, sc, impl):
+                if r.get("ssim") is not None:
+                    by.setdefault(r["iters"], []).append(r)
+        for n, rs in by.items():
+            if len(rs) < len(SCENES):
                 continue          # never average a partial set across scenes
-            w = sum(v[0] for v in vals) / len(vals)
-            q = sum(v[1] for v in vals) / len(vals)
-            m = sum(v[2] for v in vals) / len(vals)
-            body.append((w, label, n, q, m))
+            body.append((sum(r["wall_s"] for r in rs) / len(rs), label, n,
+                         sum(r["psnr"] for r in rs) / len(rs),
+                         sum(r["ssim"] for r in rs) / len(rs)))
     for w, label, n, q, m in sorted(body):
         out.append(f"| {label} | {n:,} | {w/60:.2f} min | {q:.2f} | {m:.4f} |")
-
-    # Domination is the actual claim; the caption carries it.
-    def dom(scene, impl, two_metric):
-        """Domination on wall-clock plus PSNR, optionally plus SSIM.
-
-        Both counts are reported. Adding an axis can only make domination
-        harder, so quoting the PSNR-only figure alone would overstate it --
-        msplat goes from 69% to 52% once SSIM has to hold too.
-        """
-        mine = rows_for(scene, "metal-gauss")
-        theirs = rows_for(scene, impl)
-        d = sum(1 for p in theirs
-                if any(m["wall_s"] <= p["wall_s"] and m["psnr"] >= p["psnr"]
-                       and (not two_metric or m["ssim"] >= p["ssim"])
-                       and (m["wall_s"] < p["wall_s"] or m["psnr"] > p["psnr"])
-                       for m in mine))
-        return d, len(theirs)
-    tot = {}
-    for two in (False, True):
-        for key, label in (("brush", "Brush"), ("spirula", "spirula-studio")):
-            a = b = 0
-            for sc in scenes:
-                x, y = dom(sc, key, two)
-                a += x
-                b += y
-            tot.setdefault(label, {})["ps" if two else "p"] = (a, b)
-        ms_a = ms_b = 0
-        for sc in scenes:
-            for v in ("msplat-stock", "msplat-scaled"):
-                x, y = dom(sc, v, two)
-                ms_a += x
-                ms_b += y
-        tot.setdefault("msplat (both variants)", {})["ps" if two else "p"] = (ms_a, ms_b)
-
     out += ["", "*All 8 NeRF-synthetic scenes, official 200-view test split, one "
                 "evaluator, identical seed point cloud per scene, strictly "
-                "sequential. metal-gauss dominates (faster **and** better on "
-                "PSNR / on PSNR **and** SSIM): "
-            + ", ".join(f"**{v['p'][0]}/{v['p'][1]}** / **{v['ps'][0]}/{v['ps'][1]}** of {k}"
-                        for k, v in tot.items())
-            + ". Single runs per cell; noise floors differ per implementation "
-              "AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, "
-              "Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative "
-              "only. spirula's (0.15-1.27) was measured before its background "
-              "fix and has not been measured again.*"]
+                "sequential. metal-gauss at its current defaults dominates (faster **and** "
+                "better on PSNR / on PSNR **and** SSIM): "
+            + ", ".join(f"**{p}/{n}** / **{ps}/{n}** of {k}"
+                        for k, (p, ps, n) in dominance_counts().items())
+            + ". LichtFeld's 7,000- and 15,000-step runs stopped after 3 scenes "
+              "and are not averaged, but are counted. Single runs per cell; noise "
+              "floors differ per implementation AND per scene (see "
+              "NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, Brush 0.74, msplat up to "
+              "3.35 -- msplat's counts are indicative only. spirula's (0.15-1.27) "
+              "was measured before its background fix and LichtFeld's not at all.*"]
+    return "\n".join(out)
+
+
+TIMELAPSE_LANES = [("metal-gauss", "metal-gauss"), ("spirula", "spirula-studio"),
+                   ("lichtfeld", "LichtFeld Studio (dev)"), ("msplat", "msplat"),
+                   ("brush", "Brush")]
+
+
+def table_timelapse(fn: str = "timelapse_frames.json") -> str:
+    """The numbers behind the timelapse GIF: each lane's runs on lego, read
+    from the frames the GIF was rendered from."""
+    frames = json.loads((RESULTS / fn).read_text())["frames"]
+    levels = (25, 30, 33, 35)
+    lanes = []
+    for key, label in TIMELAPSE_LANES:
+        fs = sorted((f for f in frames if f["impl"] == key), key=lambda f: f["t"])
+        if not fs:
+            continue
+        first = [min((f["t"] for f in fs if f["psnr"] >= q), default=None) for q in levels]
+        lanes.append((label, fs[-1], max(f["psnr"] for f in fs), first))
+    best_final = max(l[1]["psnr"] for l in lanes)
+    best_peak = max(l[2] for l in lanes)
+    fastest = [min((l[3][k] for l in lanes if l[3][k] is not None), default=None)
+               for k in range(len(levels))]
+
+    def b(txt, on):
+        return f"**{txt}**" if on else txt
+
+    out = ["| | longest run | its PSNR | best PSNR | "
+           + " | ".join(f"first {q} dB" for q in levels) + " |",
+           "|---|---:|---:|---:|" + "---:|" * len(levels)]
+    for label, last, peak, first in lanes:
+        cells = [f"{last['iters']:,} it, {last['t']:.0f} s",
+                 b(f"{last['psnr']:.2f}", last["psnr"] == best_final),
+                 b(f"{peak:.2f}", peak == best_peak)]
+        cells += ["—" if t is None else b(f"{t:.0f} s", t == fastest[k])
+                  for k, t in enumerate(first)]
+        out.append(f"| {label} | " + " | ".join(cells) + " |")
+    out += ["", "*lego, PSNR over 20 held-out views at 800 px. Every frame of a lane is a "
+                "separate run, timed from launch to exit; \"first 30 dB\" is when the "
+                "first run to reach 30 dB finished, so it is only as fine as the lane's "
+                "step counts. Best PSNR differs from the longest run's where a trainer "
+                "got worse with more steps.*"]
     return "\n".join(out)
 
 
@@ -548,8 +777,12 @@ TARGETS = {
     "spirula": "docs/BENCHMARKS.md",
     "pareto-scenes": "docs/BENCHMARKS.md",
     "budget": "README.md",
+    "speed": "README.md",
+    "headline": "README.md",
     "fastend": "docs/BENCHMARKS.md",
-    # README shows the forest plot; the exact CIs live in the detailed doc.
+    "dominance": "docs/BENCHMARKS.md",
+    "timelapse": "docs/BENCHMARKS.md",
+    # The forest plot and the exact CIs both live in the detailed doc.
     "margin": "docs/BENCHMARKS.md",
 }
 
@@ -564,6 +797,10 @@ TABLES = {
     "spirula": table_spirula,
     "pareto-scenes": table_pareto_scenes,
     "budget": table_budget,
+    "speed": table_speed,
+    "headline": table_headline,
+    "dominance": table_dominance,
+    "timelapse": table_timelapse,
     "margin": table_margin,
 }
 

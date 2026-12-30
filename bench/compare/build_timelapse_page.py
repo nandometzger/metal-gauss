@@ -16,24 +16,39 @@ a reader can see which protocol produced the curve.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from bench.compare.collect_timelapse import STEPS, WALL_BUDGET_S  # noqa: E402
+from bench.paths import competitor_versions  # noqa: E402
 SRC = ROOT / "bench" / "results" / "timelapse_frames.json"
 OUT = ROOT / "bench" / "results" / "timelapse.html"           # artifact body
 OUT_STANDALONE = ROOT / "bench" / "results" / "timelapse_standalone.html"
 
 # metal-gauss leads because it is the subject of the page and readers scan
-# left-to-right; the competitors follow in finish order. With an equal wall-clock
-# budget every lane ends within ~60s of the others, so ordering no longer encodes
-# anything about the result and may as well aid reading.
+# left-to-right. The others follow in the order of their colours: slots 1-5 of
+# the validated categorical palette, which the GIF and the charts share, so
+# neighbouring lanes pass the colour-vision checks. The order encodes nothing
+# about the result. LichtFeld is a dev-branch build and says so.
 LANES = [
-    ("metal-gauss", "metal-gauss", "this repo -- Metal kernels, MCMC, 100k cap -- 15,000 it"),
-    ("brush", "Brush", "WGPU, stock defaults -- 7,000 it"),
-    ("msplat", "msplat", "Nerfstudio-style ADC, stock defaults -- 19,000 it"),
-    ("spirula", "spirula-studio", "Vulkan/MoltenVK, synthetic preset -- 5,500 it"),
+    ("metal-gauss", "metal-gauss",
+     f"this repo -- Metal kernels, MCMC, current defaults -- "
+     f"runs up to {STEPS['metal-gauss-ladder']:,} it"),
+    ("spirula", "spirula-studio",
+     f"Vulkan/MoltenVK, synthetic preset, white background -- "
+     f"runs up to {STEPS['spirula-ladder']:,} it"),
+    ("lichtfeld", "LichtFeld Studio (dev)",
+     f"dev branch {competitor_versions().get('lichtfeld', {}).get('commit', '?')[:7]}, "
+     f"Metal, stock MRNF, white background, photo corrections off -- "
+     f"runs up to {STEPS['lichtfeld-ladder']:,} it"),
+    ("msplat", "msplat",
+     f"Nerfstudio-style ADC, stock defaults -- runs up to {STEPS['msplat-ladder']:,} it"),
+    ("brush", "Brush", f"WGPU, stock defaults -- runs up to {STEPS['brush-ladder']:,} it"),
 ]
 THRESHOLDS = [20, 24, 27, 30]
+
 
 
 def main() -> None:
@@ -61,7 +76,8 @@ def main() -> None:
             for t in THRESHOLDS}
 
     payload = {"cfg": cfg, "lanes": lanes, "firsts": firsts,
-               "thresholds": THRESHOLDS}
+               "thresholds": THRESHOLDS,
+               "mg_steps": STEPS["metal-gauss-ladder"], "wall_budget_s": WALL_BUDGET_S}
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, separators=(",", ":")))
     # Two outputs, because they have different hosts. The Artifact tool wraps
     # the body it is given in its own <head>, so OUT must NOT carry a doctype;
@@ -95,9 +111,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
   --line:#C7CCD4; --hair:#D8DCE2;
   --ink:#141920; --dim:#5B626D;
   --stage:#0F1216; --stage-ink:#E9E6DF; --stage-line:#242A32;
-  --ours:#8A6A0F; --msplat:#26697A; --brush:#6A4F6E; --spirula:#3F6B4A;
-  --ours-soft:#BDA14233; --msplat-soft:#26697A22; --brush-soft:#6A4F6E22;
-  --spirula-soft:#3F6B4A22;
+  --ours:#257DE0; --spirula:#F47230; --lichtfeld:#00B894; --msplat:#F2A600; --brush:#EE7FAC;
+  --ours-soft:#257DE033; --spirula-soft:#F4723022; --lichtfeld-soft:#00B89422;
+  --msplat-soft:#F2A60022; --brush-soft:#EE7FAC22;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -105,9 +121,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
     --line:#2B313A; --hair:#232830;
     --ink:#E9E6DF; --dim:#89909B;
     --stage:#0B0E12; --stage-ink:#E9E6DF; --stage-line:#20262E;
-    --ours:#D9B94E; --msplat:#7FBECB; --brush:#BC9FB8; --spirula:#8FB894;
-    --ours-soft:#D9B94E22; --msplat-soft:#7FBECB1F; --brush-soft:#BC9FB81F;
-    --spirula-soft:#8FB8941F;
+    --ours:#338CED; --spirula:#E76624; --lichtfeld:#00A888; --msplat:#D28E05; --brush:#E24D8B;
+    --ours-soft:#338CED22; --spirula-soft:#E766241F; --lichtfeld-soft:#00A8881F;
+    --msplat-soft:#D28E051F; --brush-soft:#E24D8B1F;
   }
 }
 :root[data-theme="dark"]{
@@ -115,9 +131,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
   --line:#2B313A; --hair:#232830;
   --ink:#E9E6DF; --dim:#89909B;
   --stage:#0B0E12; --stage-ink:#E9E6DF; --stage-line:#20262E;
-  --ours:#D9B94E; --msplat:#7FBECB; --brush:#BC9FB8; --spirula:#8FB894;
-  --ours-soft:#D9B94E22; --msplat-soft:#7FBECB1F; --brush-soft:#BC9FB81F;
-  --spirula-soft:#8FB8941F;
+  --ours:#338CED; --spirula:#E76624; --lichtfeld:#00A888; --msplat:#D28E05; --brush:#E24D8B;
+  --ours-soft:#338CED22; --spirula-soft:#E766241F; --lichtfeld-soft:#00A8881F;
+  --msplat-soft:#D28E051F; --brush-soft:#E24D8B1F;
 }
 
 *{box-sizing:border-box}
@@ -260,7 +276,7 @@ td.no{color:var(--dim)}
   <header class="top">
     <div>
       <h1>Splats Against the Clock</h1>
-      <p class="sub">Four Gaussian-splatting trainers reconstructing the same
+      <p class="sub">Five Gaussian-splatting trainers reconstructing the same
       scene from the same seed point cloud. Every lane gets the <b>same
       ~390&nbsp;second budget</b> and runs however many iterations fit, because
       matching iteration counts across trainers whose per-step cost differs
@@ -301,8 +317,8 @@ td.no{color:var(--dim)}
 
 <script>
 const D = __DATA__;
-const CVAR = {"metal-gauss":"--ours", "msplat":"--msplat", "brush":"--brush",
-              "spirula":"--spirula"};
+const CVAR = {"metal-gauss":"--ours", "spirula":"--spirula", "lichtfeld":"--lichtfeld",
+              "msplat":"--msplat", "brush":"--brush"};
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 const T_END = Math.max(...D.lanes.map(l => l.frames[l.frames.length-1].t));
@@ -390,24 +406,21 @@ ft.innerHTML = `<caption>Wall-clock to first reach a quality level</caption>
   }).join("");
 
 document.getElementById("foot").innerHTML =
-  `Every implementation trains on the official train split from the same random point
-   cloud and is scored by one evaluator on held-out views, so neither the holdout nor
-   the metric differs between lanes. Competitors run their <b>shipped defaults</b>.
-   Note that <b>msplat finishes first and finishes worst</b> &mdash; its adaptive
-   density control prunes to ${(() => {
-     const m = D.lanes.find(l => l.key === "msplat");
-     return m.frames[m.frames.length-1].n.toLocaleString();
-   })()}
-   splats and its PSNR falls after peaking, so the DONE stamp carries each run's final
-   quality: crossing the line early is not the same as winning.
-   Runs were strictly sequential on one GPU; a contended run would invalidate every
-   number on this page.
+  `Every frame is a finished run: a separate run that ended at that step count, timed
+   from launch to exit. Each lane therefore shows what that trainer gives you if you stop
+   training at the time on the clock, the same measurement as the equal-time chart, and
+   no lane is shown mid-run while another is shown finished.
    <br><br>
-   The step change in our curve near 147 s is the coarse-to-fine schedule reaching full
-   resolution (<code>--num-downscales 2</code>): cheap quarter- and half-resolution steps end,
-   per-step cost roughly doubles, and detail the 800&nbsp;px evaluation can finally see appears.
-   PSNR and SSIM move together there and the splat count barely changes, so it is a
-   resolution transition rather than densification.`;
+   Every run trains on the official train split and is scored by one evaluator on the
+   same ${D.cfg.metric_views} held-out views at ${D.cfg.metric_res}&nbsp;px, so neither the
+   holdout nor the metric differs between lanes. Each trainer runs as its benchmark rows
+   do: stock settings, except spirula's synthetic preset and a white background for
+   spirula and LichtFeld, which is what the images were composited onto.
+   Lanes get about ${D.wall_budget_s}&nbsp;s each, except metal-gauss, whose runs stop at
+   ${D.mg_steps.toLocaleString()} steps, its largest benchmark row. The DONE stamp carries
+   each lane's final quality: crossing the line early is not the same as winning.
+   Runs were strictly sequential on one GPU; a contended run would invalidate every
+   number on this page.`;
 
 /* ---------- legends: the traces are far from the coloured lane headers, so
    each chart names its own lines rather than relying on that association ---- */

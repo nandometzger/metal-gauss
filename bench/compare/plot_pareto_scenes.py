@@ -22,8 +22,16 @@ run is both faster AND 6 dB better than its 1000-iter run, because its ADC prune
 and its resolution schedule steps. Hollow markers keep that visible without
 letting it whip the line around.
 
-The palette matches the timelapse page so a reader moving between them keeps the
-same colour for the same implementation.
+The palette is the timelapse's: slots 1-5 of the validated categorical
+palette, a light and a dark step each, so a reader moving between the GIF, the
+page and this figure keeps one colour per trainer. Light mode is below 3:1
+contrast on white for four of the five, which the validator allows only with
+visible labels or a table view: the legend names every line, and the README's
+budget table is the same data as a table.
+
+Each trainer is read from its own current measurement, the same as the README's
+tables (bench/readme_tables.FRONT): metal-gauss at its current defaults,
+LichtFeld at its dev build, the others from the December re-measure.
 """
 from __future__ import annotations
 
@@ -31,6 +39,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
@@ -39,41 +48,55 @@ SCENES = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship
 # achievable") produces a line that no run ever followed: the variants have very
 # different wall-clock, so the merged sequence zigzags 19.9 -> 13.5 -> 21.2 in
 # time order. A table of best-achievable may merge them; a trajectory may not.
+class Series(NamedTuple):
+    label: str        # legend text
+    column: str       # the README table column it is (readme_tables.FRONT)
+    sweep: str        # results folder under bench/results
+    impl: str
+    light: str
+    dark: str
+    dashed: bool
+
+
 SERIES = [
-    ("metal-gauss", "metal-gauss", "#B8860B", "#D9B94E", False),
-    ("spirula-studio", "spirula", "#3F6B4A", "#8FB894", False),
-    ("Brush", "brush", "#6A4F6E", "#BC9FB8", False),
-    ("msplat (stock)", "msplat-stock", "#26697A", "#7FBECB", False),
-    ("msplat (scaled)", "msplat-scaled", "#26697A", "#7FBECB", True),
+    Series("metal-gauss", "metal-gauss", "sweep8_sb", "metal-gauss", "#257DE0", "#338CED", False),
+    Series("spirula-studio", "spirula", "sweep8_v2", "spirula", "#F47230", "#E76624", False),
+    Series("LichtFeld Studio (dev)", "LichtFeld (dev)", "sweep8_lf", "lichtfeld",
+           "#00B894", "#00A888", False),
+    Series("msplat (stock)", "msplat", "sweep8_v2", "msplat-stock", "#F2A600", "#D28E05", False),
+    Series("msplat (scaled)", "msplat", "sweep8_v2", "msplat-scaled", "#F2A600", "#D28E05", True),
+    Series("Brush", "Brush", "sweep8_v2", "brush", "#EE7FAC", "#E24D8B", False),
 ]
-W, H = 820, 470
-L, R, T, B = 62, 150, 30, 52
+W, H = 840, 470
+L, R, T, B = 62, 170, 30, 52
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8_v2"))
+    ap.add_argument("--results", default=str(ROOT / "bench/results"))
     ap.add_argument("--scenes", nargs="*", default=SCENES,
                     help="subset to average over; one scene renders that "
                          "scene's own front")
     ap.add_argument("--out", default=str(ROOT / "bench/results/pareto_8scene.svg"))
-    a = ap.parse_args()
-    root = Path(a.sweep)
+    a = ap.parse_args(argv)
+    results = Path(a.results)
     scenes = a.scenes
 
-    def rows(scene, impl):
-        f = root / f"{scene}_{impl}.json"
+    def rows(sweep, scene, impl):
+        f = results / sweep / f"{scene}_{impl}.json"
         if not f.exists():
             return []
         return [r for r in json.loads(f.read_text())["rows"]
                 if r.get("ok") and r.get("psnr") is not None]
 
     series = []
-    for label, impl, c_light, c_dark, dashed in SERIES:
+    for sr in SERIES:
+        label, c_light, c_dark, dashed = sr.label, sr.light, sr.dark, sr.dashed
         pts = []
-        for n in (500, 1000, 2000, 4000, 7000, 15000):
+        steps = sorted({r["iters"] for sc in scenes for r in rows(sr.sweep, sc, sr.impl)})
+        for n in steps:
             vals = [(r["wall_s"], r["psnr"]) for sc in scenes
-                    for r in rows(sc, impl) if r["iters"] == n]
+                    for r in rows(sr.sweep, sc, sr.impl) if r["iters"] == n]
             if len(vals) < len(scenes):
                 continue          # never average a partial set of scenes
             q = [v[1] for v in vals]
@@ -103,18 +126,20 @@ def main() -> None:
          '<style>',
          '  .bg{fill:#ffffff} .ax{stroke:#c9ccd2} .gr{stroke:#e8eaee}',
          '  .tx{fill:#3c4149} .ti{fill:#141920}',
+         # Stroke and fill are separate classes on purpose: a single class
+         # setting both would override fill="none" on the staircase paths,
+         # because CSS wins over presentation attributes. The light rules come
+         # BEFORE the @media block: same specificity, so the later rule wins,
+         # and written after it they repainted every line in light colours for
+         # readers in dark mode.
+         *[f'  .s{i}{{stroke:{cl};fill:none}} .f{i}{{fill:{cl};stroke:none}}'
+           for i, (_, cl, _, _, _) in enumerate(series)],
          '  @media (prefers-color-scheme: dark){',
          '    .bg{fill:#0f1216} .ax{stroke:#39404a} .gr{stroke:#20252c}',
          '    .tx{fill:#98a0aa} .ti{fill:#e9e6df}',
-         '    .s0{stroke:#D9B94E} .f0{fill:#D9B94E} .s1{stroke:#8FB894} .f1{fill:#8FB894}',
-         '    .s2{stroke:#BC9FB8} .f2{fill:#BC9FB8} .s3{stroke:#7FBECB} .f3{fill:#7FBECB}',
-         '    .s4{stroke:#7FBECB} .f4{fill:#7FBECB}',
+         *[f'    .s{i}{{stroke:{cd}}} .f{i}{{fill:{cd}}}'
+           for i, (_, _, cd, _, _) in enumerate(series)],
          '  }']
-    for i, (_, cl, _, _, _) in enumerate(series):
-        # Stroke and fill are separate classes on purpose: a single class
-        # setting both would override fill="none" on the staircase paths,
-        # because CSS wins over presentation attributes.
-        o.append(f'  .s{i}{{stroke:{cl};fill:none}} .f{i}{{fill:{cl};stroke:none}}')
     o.append('</style>')
     o.append(f'<rect class="bg" width="{W}" height="{H}"/>')
 

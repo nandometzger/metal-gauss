@@ -1,92 +1,125 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 352" width="880" height="352" font-family="system-ui,-apple-system,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 490" width="880" height="490" font-family="system-ui,-apple-system,sans-serif">
 <style>
   .bg{fill:#ffffff} .gr{stroke:#e8eaee} .zero{stroke:#8b929c}
   .tx{fill:#3c4149} .ti{fill:#141920} .warn{fill:#8A5A00}
+  .c0{stroke:#F47230;fill:#F47230}
+  .c1{stroke:#00B894;fill:#00B894}
+  .c2{stroke:#F2A600;fill:#F2A600}
+  .c3{stroke:#EE7FAC;fill:#EE7FAC}
   @media (prefers-color-scheme: dark){
     .bg{fill:#0f1216} .gr{stroke:#20252c} .zero{stroke:#6b727c}
     .tx{fill:#98a0aa} .ti{fill:#e9e6df} .warn{fill:#D9B94E}
-    .c0{stroke:#8FB894;fill:#8FB894} .c1{stroke:#BC9FB8;fill:#BC9FB8}
-    .c2{stroke:#7FBECB;fill:#7FBECB}
+    .c0{stroke:#E76624;fill:#E76624}
+    .c1{stroke:#00A888;fill:#00A888}
+    .c2{stroke:#D28E05;fill:#D28E05}
+    .c3{stroke:#E24D8B;fill:#E24D8B}
   }
-  .c0{stroke:#3F6B4A;fill:#3F6B4A}
-  .c1{stroke:#6A4F6E;fill:#6A4F6E}
-  .c2{stroke:#26697A;fill:#26697A}
 </style>
-<rect class="bg" width="880" height="352"/>
-<text class="ti" x="14" y="22" font-size="13" font-weight="700">metal-gauss minus competitor, paired per scene (n=8)</text>
-<line class="gr" x1="203.0" y1="46" x2="203.0" y2="310"/>
-<text class="tx" x="203.0" y="326" font-size="10.5" text-anchor="middle">-4</text>
-<line class="gr" x1="264.2" y1="46" x2="264.2" y2="310"/>
-<text class="tx" x="264.2" y="326" font-size="10.5" text-anchor="middle">-2</text>
-<line class="gr" x1="325.3" y1="46" x2="325.3" y2="310"/>
-<text class="tx" x="325.3" y="326" font-size="10.5" text-anchor="middle">+0</text>
-<line class="gr" x1="386.4" y1="46" x2="386.4" y2="310"/>
-<text class="tx" x="386.4" y="326" font-size="10.5" text-anchor="middle">+2</text>
-<line class="gr" x1="447.5" y1="46" x2="447.5" y2="310"/>
-<text class="tx" x="447.5" y="326" font-size="10.5" text-anchor="middle">+4</text>
-<line class="gr" x1="508.6" y1="46" x2="508.6" y2="310"/>
-<text class="tx" x="508.6" y="326" font-size="10.5" text-anchor="middle">+6</text>
-<line class="gr" x1="569.7" y1="46" x2="569.7" y2="310"/>
-<text class="tx" x="569.7" y="326" font-size="10.5" text-anchor="middle">+8</text>
-<line class="gr" x1="630.8" y1="46" x2="630.8" y2="310"/>
-<text class="tx" x="630.8" y="326" font-size="10.5" text-anchor="middle">+10</text>
-<line class="gr" x1="691.9" y1="46" x2="691.9" y2="310"/>
-<text class="tx" x="691.9" y="326" font-size="10.5" text-anchor="middle">+12</text>
-<line class="zero" x1="325.3" y1="42" x2="325.3" y2="310" stroke-width="1.5" stroke-dasharray="4 3"/>
-<text class="tx" x="325.3" y="38" font-size="10.5" text-anchor="middle">no difference</text>
-<text class="tx" x="440" y="342" font-size="11.5" text-anchor="middle">PSNR advantage (dB), 95% CI</text>
-<text class="ti" x="156" y="70.1" font-size="11.5" text-anchor="end">spirula-studio @ 500</text>
-<line class="c0" x1="209.4" y1="66.1" x2="250.4" y2="66.1" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c0" x1="209.4" y1="62.1" x2="209.4" y2="70.1" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c0" x1="250.4" y1="62.1" x2="250.4" y2="70.1" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c0" cx="229.9" cy="66.1" r="4.5"/>
-<text class="tx" x="720" y="70.1" font-size="10.5">-3.12  (0/8)</text>
-<text class="ti" x="156" y="98.3" font-size="11.5" text-anchor="end">spirula-studio @ 7k</text>
-<line class="c0" x1="198.6" y1="94.3" x2="289.8" y2="94.3" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c0" x1="198.6" y1="90.3" x2="198.6" y2="98.3" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c0" x1="289.8" y1="90.3" x2="289.8" y2="98.3" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c0" cx="244.2" cy="94.3" r="4.5"/>
-<text class="tx" x="720" y="98.3" font-size="10.5">-2.65  (0/8)</text>
-<text class="ti" x="156" y="126.6" font-size="11.5" text-anchor="end">spirula-studio @ 15k</text>
-<line class="c0" x1="240.9" y1="122.6" x2="314.0" y2="122.6" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c0" x1="240.9" y1="118.6" x2="240.9" y2="126.6" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c0" x1="314.0" y1="118.6" x2="314.0" y2="126.6" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c0" cx="277.4" cy="122.6" r="4.5"/>
-<text class="tx" x="720" y="126.6" font-size="10.5">-1.57  (0/8)</text>
-<text class="ti" x="156" y="154.8" font-size="11.5" text-anchor="end">Brush @ 500</text>
-<line class="c1" x1="512.8" y1="150.8" x2="670.0" y2="150.8" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c1" x1="512.8" y1="146.8" x2="512.8" y2="154.8" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c1" x1="670.0" y1="146.8" x2="670.0" y2="154.8" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c1" cx="591.4" cy="150.8" r="4.5"/>
-<text class="tx" x="720" y="154.8" font-size="10.5">+8.71  (8/8)</text>
-<text class="ti" x="156" y="183.0" font-size="11.5" text-anchor="end">Brush @ 7k</text>
-<line class="c1" x1="448.1" y1="179.0" x2="608.1" y2="179.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c1" x1="448.1" y1="175.0" x2="448.1" y2="183.0" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c1" x1="608.1" y1="175.0" x2="608.1" y2="183.0" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c1" cx="528.1" cy="179.0" r="4.5"/>
-<text class="tx" x="720" y="183.0" font-size="10.5">+6.64  (8/8)</text>
-<text class="ti" x="156" y="211.2" font-size="11.5" text-anchor="end">Brush @ 15k</text>
-<line class="c1" x1="385.0" y1="207.2" x2="570.5" y2="207.2" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c1" x1="385.0" y1="203.2" x2="385.0" y2="211.2" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c1" x1="570.5" y1="203.2" x2="570.5" y2="211.2" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c1" cx="477.8" cy="207.2" r="4.5"/>
-<text class="tx" x="720" y="211.2" font-size="10.5">+4.99  (8/8)</text>
-<text class="ti" x="156" y="239.4" font-size="11.5" text-anchor="end">msplat @ 500</text>
-<line class="c2" x1="522.6" y1="235.4" x2="617.2" y2="235.4" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c2" x1="522.6" y1="231.4" x2="522.6" y2="239.4" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c2" x1="617.2" y1="231.4" x2="617.2" y2="239.4" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c2" cx="569.9" cy="235.4" r="4.5"/>
-<text class="tx" x="720" y="239.4" font-size="10.5">+8.01  (8/8)</text>
-<text class="ti" x="156" y="267.7" font-size="11.5" text-anchor="end">msplat @ 7k</text>
-<line class="c2" x1="507.0" y1="263.7" x2="656.7" y2="263.7" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c2" x1="507.0" y1="259.7" x2="507.0" y2="267.7" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c2" x1="656.7" y1="259.7" x2="656.7" y2="267.7" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c2" cx="581.8" cy="263.7" r="4.5"/>
-<text class="tx" x="720" y="267.7" font-size="10.5">+8.40  (8/8)</text>
-<text class="ti" x="156" y="295.9" font-size="11.5" text-anchor="end">msplat @ 15k</text>
-<line class="c2" x1="540.5" y1="291.9" x2="681.4" y2="291.9" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
-<line class="c2" x1="540.5" y1="287.9" x2="540.5" y2="295.9" stroke-width="1.6" stroke-opacity="0.8"/>
-<line class="c2" x1="681.4" y1="287.9" x2="681.4" y2="295.9" stroke-width="1.6" stroke-opacity="0.8"/>
-<circle class="c2" cx="611.0" cy="291.9" r="4.5"/>
-<text class="tx" x="720" y="295.9" font-size="10.5">+9.35  (8/8)</text>
+<rect class="bg" width="880" height="490"/>
+<text class="ti" x="14" y="22" font-size="13" font-weight="700">metal-gauss (current defaults) minus each trainer at the same step count, paired per scene (n=8)</text>
+<line class="gr" x1="240.7" y1="46" x2="240.7" y2="448"/>
+<text class="tx" x="240.7" y="464" font-size="10.5" text-anchor="middle">-2</text>
+<line class="gr" x1="294.9" y1="46" x2="294.9" y2="448"/>
+<text class="tx" x="294.9" y="464" font-size="10.5" text-anchor="middle">+0</text>
+<line class="gr" x1="349.2" y1="46" x2="349.2" y2="448"/>
+<text class="tx" x="349.2" y="464" font-size="10.5" text-anchor="middle">+2</text>
+<line class="gr" x1="403.5" y1="46" x2="403.5" y2="448"/>
+<text class="tx" x="403.5" y="464" font-size="10.5" text-anchor="middle">+4</text>
+<line class="gr" x1="457.7" y1="46" x2="457.7" y2="448"/>
+<text class="tx" x="457.7" y="464" font-size="10.5" text-anchor="middle">+6</text>
+<line class="gr" x1="512.0" y1="46" x2="512.0" y2="448"/>
+<text class="tx" x="512.0" y="464" font-size="10.5" text-anchor="middle">+8</text>
+<line class="gr" x1="566.3" y1="46" x2="566.3" y2="448"/>
+<text class="tx" x="566.3" y="464" font-size="10.5" text-anchor="middle">+10</text>
+<line class="gr" x1="620.5" y1="46" x2="620.5" y2="448"/>
+<text class="tx" x="620.5" y="464" font-size="10.5" text-anchor="middle">+12</text>
+<line class="gr" x1="674.8" y1="46" x2="674.8" y2="448"/>
+<text class="tx" x="674.8" y="464" font-size="10.5" text-anchor="middle">+14</text>
+<line class="zero" x1="294.9" y1="42" x2="294.9" y2="448" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text class="tx" x="294.9" y="38" font-size="10.5" text-anchor="middle">no difference</text>
+<text class="tx" x="456" y="480" font-size="11.5" text-anchor="middle">PSNR advantage (dB), 95% CI</text>
+<text class="ti" x="188" y="70.0" font-size="11.5" text-anchor="end">spirula-studio @ 500</text>
+<line class="c0" x1="227.1" y1="66.0" x2="269.1" y2="66.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c0" x1="227.1" y1="62.0" x2="227.1" y2="70.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c0" x1="269.1" y1="62.0" x2="269.1" y2="70.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c0" cx="248.1" cy="66.0" r="4.5"/>
+<text class="tx" x="720" y="70.0" font-size="10.5">-1.73  (0/8)</text>
+<text class="ti" x="188" y="98.0" font-size="11.5" text-anchor="end">spirula-studio @ 4k</text>
+<line class="c0" x1="275.3" y1="94.0" x2="302.7" y2="94.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c0" x1="275.3" y1="90.0" x2="275.3" y2="98.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c0" x1="302.7" y1="90.0" x2="302.7" y2="98.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c0" cx="289.0" cy="94.0" r="4.5"/>
+<text class="warn" x="720" y="98.0" font-size="10.5">-0.22  (4/8)  crosses 0</text>
+<text class="ti" x="188" y="126.0" font-size="11.5" text-anchor="end">spirula-studio @ 7k</text>
+<line class="c0" x1="271.6" y1="122.0" x2="299.5" y2="122.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c0" x1="271.6" y1="118.0" x2="271.6" y2="126.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c0" x1="299.5" y1="118.0" x2="299.5" y2="126.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c0" cx="285.6" cy="122.0" r="4.5"/>
+<text class="warn" x="720" y="126.0" font-size="10.5">-0.35  (3/8)  crosses 0</text>
+<text class="ti" x="188" y="154.0" font-size="11.5" text-anchor="end">spirula-studio @ 15k</text>
+<line class="c0" x1="274.3" y1="150.0" x2="294.8" y2="150.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c0" x1="274.3" y1="146.0" x2="274.3" y2="154.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c0" x1="294.8" y1="146.0" x2="294.8" y2="154.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c0" cx="284.6" cy="150.0" r="4.5"/>
+<text class="tx" x="720" y="154.0" font-size="10.5">-0.38  (1/8)</text>
+<text class="ti" x="188" y="182.0" font-size="11.5" text-anchor="end">LichtFeld Studio (dev) @ 500</text>
+<line class="c1" x1="330.9" y1="178.0" x2="390.6" y2="178.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c1" x1="330.9" y1="174.0" x2="330.9" y2="182.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c1" x1="390.6" y1="174.0" x2="390.6" y2="182.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c1" cx="360.7" cy="178.0" r="4.5"/>
+<text class="tx" x="720" y="182.0" font-size="10.5">+2.43  (8/8)</text>
+<text class="ti" x="188" y="210.0" font-size="11.5" text-anchor="end">LichtFeld Studio (dev) @ 4k</text>
+<line class="c1" x1="269.5" y1="206.0" x2="337.7" y2="206.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c1" x1="269.5" y1="202.0" x2="269.5" y2="210.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c1" x1="337.7" y1="202.0" x2="337.7" y2="210.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c1" cx="303.6" cy="206.0" r="4.5"/>
+<text class="warn" x="720" y="210.0" font-size="10.5">+0.32  (5/8)  crosses 0</text>
+<text class="ti" x="188" y="238.0" font-size="11.5" text-anchor="end">msplat @ 500</text>
+<line class="c2" x1="500.1" y1="234.0" x2="600.0" y2="234.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c2" x1="500.1" y1="230.0" x2="500.1" y2="238.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c2" x1="600.0" y1="230.0" x2="600.0" y2="238.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c2" cx="550.0" cy="234.0" r="4.5"/>
+<text class="tx" x="720" y="238.0" font-size="10.5">+9.40  (8/8)</text>
+<text class="ti" x="188" y="266.0" font-size="11.5" text-anchor="end">msplat @ 4k</text>
+<line class="c2" x1="517.2" y1="262.0" x2="684.9" y2="262.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c2" x1="517.2" y1="258.0" x2="517.2" y2="266.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c2" x1="684.9" y1="258.0" x2="684.9" y2="266.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c2" cx="601.0" cy="262.0" r="4.5"/>
+<text class="tx" x="720" y="266.0" font-size="10.5">+11.28  (8/8)</text>
+<text class="ti" x="188" y="294.0" font-size="11.5" text-anchor="end">msplat @ 7k</text>
+<line class="c2" x1="508.5" y1="290.0" x2="662.3" y2="290.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c2" x1="508.5" y1="286.0" x2="508.5" y2="294.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c2" x1="662.3" y1="286.0" x2="662.3" y2="294.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c2" cx="585.4" cy="290.0" r="4.5"/>
+<text class="tx" x="720" y="294.0" font-size="10.5">+10.70  (8/8)</text>
+<text class="ti" x="188" y="322.0" font-size="11.5" text-anchor="end">msplat @ 15k</text>
+<line class="c2" x1="505.1" y1="318.0" x2="656.4" y2="318.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c2" x1="505.1" y1="314.0" x2="505.1" y2="322.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c2" x1="656.4" y1="314.0" x2="656.4" y2="322.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c2" cx="580.8" cy="318.0" r="4.5"/>
+<text class="tx" x="720" y="322.0" font-size="10.5">+10.53  (8/8)</text>
+<text class="ti" x="188" y="350.0" font-size="11.5" text-anchor="end">Brush @ 500</text>
+<line class="c3" x1="493.1" y1="346.0" x2="645.1" y2="346.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c3" x1="493.1" y1="342.0" x2="493.1" y2="350.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c3" x1="645.1" y1="342.0" x2="645.1" y2="350.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c3" cx="569.1" cy="346.0" r="4.5"/>
+<text class="tx" x="720" y="350.0" font-size="10.5">+10.10  (8/8)</text>
+<text class="ti" x="188" y="378.0" font-size="11.5" text-anchor="end">Brush @ 4k</text>
+<line class="c3" x1="515.7" y1="374.0" x2="644.6" y2="374.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c3" x1="515.7" y1="370.0" x2="515.7" y2="378.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c3" x1="644.6" y1="370.0" x2="644.6" y2="378.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c3" cx="580.1" cy="374.0" r="4.5"/>
+<text class="tx" x="720" y="378.0" font-size="10.5">+10.51  (8/8)</text>
+<text class="ti" x="188" y="406.0" font-size="11.5" text-anchor="end">Brush @ 7k</text>
+<line class="c3" x1="459.4" y1="402.0" x2="616.0" y2="402.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c3" x1="459.4" y1="398.0" x2="459.4" y2="406.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c3" x1="616.0" y1="398.0" x2="616.0" y2="406.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c3" cx="537.7" cy="402.0" r="4.5"/>
+<text class="tx" x="720" y="406.0" font-size="10.5">+8.95  (8/8)</text>
+<text class="ti" x="188" y="434.0" font-size="11.5" text-anchor="end">Brush @ 15k</text>
+<line class="c3" x1="366.1" y1="430.0" x2="558.8" y2="430.0" stroke-width="2.2" stroke-opacity="0.8" stroke-linecap="round"/>
+<line class="c3" x1="366.1" y1="426.0" x2="366.1" y2="434.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<line class="c3" x1="558.8" y1="426.0" x2="558.8" y2="434.0" stroke-width="1.6" stroke-opacity="0.8"/>
+<circle class="c3" cx="462.5" cy="430.0" r="4.5"/>
+<text class="tx" x="720" y="434.0" font-size="10.5">+6.17  (8/8)</text>
 </svg>

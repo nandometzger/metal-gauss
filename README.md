@@ -19,13 +19,19 @@ Train a 3D Gaussian Splatting scene on your Mac's GPU, look at it in your browse
 of it, and shrink it for the web. The kernels are Metal compute shaders compiled at runtime, so
 `pip install` is the whole setup: no CUDA, no Xcode, nothing to build by hand.
 
-On the 8 NeRF-synthetic scenes it is second of the four Apple Silicon trainers measured, at every
-time budget from 30 seconds to 30 minutes: behind spirula-studio, ahead of msplat and Brush.
+Against the four other trainers that run on Apple Silicon, on the 8 NeRF-synthetic scenes:
 
-![Four trainers converging side by side on lego](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
+<!-- BEGIN:headline -->
+- **Best quality at every budget from 30 s to 6 min**, and level with spirula-studio at 15 min (33.1 against 33.0 dB, inside run-to-run noise). Given 30 min, spirula-studio is ahead: 33.5 dB against 33.1.
+- **The same quality sooner:** it reaches each quality level in the speed table 1.8–2.3× sooner than spirula-studio and 14.2–15.5× sooner than LichtFeld Studio's dev build.
+<!-- END:headline -->
 
-*Four trainers, same starting point, each given the same ~390 s on lego. The spirula panel was
-recorded before the background fix described below and understates it.*
+![Five trainers converging side by side on lego](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
+
+*Five trainers on lego, against one clock. Every frame of a panel is a separate run that had
+finished by then, timed from launch to exit: what you would have if you stopped at that moment.
+Scores are over 20 held-out views; the camera orbits the scene. LichtFeld Studio is its
+development branch, not a release.*
 
 ## 📦 Install
 
@@ -83,17 +89,32 @@ NeRF-synthetic scenes, the same starting point for every trainer, and one evalua
 200-view test split.
 
 <!-- BEGIN:budget -->
-| you have | metal-gauss | msplat | Brush | spirula |
-|---|---:|---:|---:|---:|
-| 30 s | 23.9 | 19.8 | 13.3 | **26.0** |
-| 1 min | 26.6 | 21.5 | 15.0 | **28.8** |
-| 3 min | 30.3 | 21.9 | 21.2 | **31.8** |
-| 6 min | 31.9 | 22.8 | 23.7 | **32.4** |
-| 15 min | 31.9 | 22.8 | 26.9 | **33.0** |
-| 30 min | 31.9 | 22.8 | 26.9 | **33.5** |
+| you have | metal-gauss | spirula | LichtFeld (dev) | msplat | Brush |
+|---|---:|---:|---:|---:|---:|
+| 30 s | **28.8** | 26.0 | — | 19.8 | 13.3 |
+| 1 min | **31.4** | 28.8 | 20.5 | 21.5 | 15.0 |
+| 3 min | **32.6** | 31.8 | 25.6 | 21.9 | 21.2 |
+| 6 min | **33.1** | 32.4 | 25.6 | 22.8 | 23.7 |
+| 15 min | **33.1** | 33.0 | 31.4 | 22.8 | 26.9 |
+| 30 min | 33.1 | **33.5** | 31.4 | 22.8 | 26.9 |
 
-*Best 8-scene-mean PSNR reachable without exceeding each budget; msplat takes its better variant at each point. Em dash means the implementation produces nothing within that budget on all 8 scenes. Full per-rung ladder in [docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md).*
+*Best 8-scene-mean PSNR reachable without exceeding each budget; msplat takes its better variant at each point. LichtFeld (dev) is a development snapshot of LichtFeld Studio, not a release. Em dash means the implementation produces nothing within that budget on all 8 scenes. Full per-rung ladder in [docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md).*
 <!-- END:budget -->
+
+The same results read the other way: how long each trainer takes to reach a quality level.
+
+<!-- BEGIN:speed -->
+| to reach | metal-gauss | spirula | LichtFeld (dev) | msplat | Brush |
+|---|---:|---:|---:|---:|---:|
+| 26 dB | **12 s** | 24 s (1.9×) | 3.0 min (14.3×) | — | 7.7 min (36.8×) |
+| 28 dB | **18 s** | 38 s (2.1×) | 4.7 min (15.5×) | — | — |
+| 30 dB | **34 s** | 60 s (1.8×) | 8.0 min (14.2×) | — | — |
+| 31 dB | **45 s** | 1.6 min (2.1×) | 11.2 min (15.0×) | — | — |
+| 32 dB | **1.2 min** | 2.6 min (2.3×) | — | — | — |
+| 33 dB | **3.3 min** | 6.5 min (2.0×) | — | — | — |
+
+*Time to reach each 8-scene-mean PSNR, read off the lines in the figure below: between two measured runs, interpolated on a log-time axis. In brackets, how many times as long as metal-gauss takes. Em dash: no run measured reaches it (metal-gauss's longest, 15,000 steps, reaches 33.1 dB).*
+<!-- END:speed -->
 
 ![PSNR against wall-clock, 8-scene mean](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/bench/results/pareto_8scene.svg)
 
@@ -104,14 +125,20 @@ Good to know before reading too much into it:
 
 - One machine, a fanless Apple M5 MacBook Air with 24 GB, with nothing else running. The same
   2,000-step run took 57–68 s on an idle machine and 74–96 s with a browser open.
-- Measured on 27–28 December 2026: metal-gauss 2432bb2, msplat 1.1.4, Brush v0.3.0 and
-  spirula-studio d147dab.
-- Earlier versions of this table had metal-gauss ahead at every budget. They were wrong about
-  spirula: our harness trained it on a black background against images composited over white,
-  which cost it 3–14 dB per scene. Details in
-  [docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#spirula-studio).
+- Measured on 27–29 December 2026: metal-gauss d3c3daf, spirula-studio d147dab, LichtFeld
+  Studio's dev branch at cdcaa3479, msplat 1.1.4 and Brush v0.3.0.
+- Until 30 December this table had spirula-studio ahead at every budget. Two of metal-gauss's
+  learning rates have changed since, chosen on the validation split
+  ([details](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#short-budget-defaults-2026-12-29)).
+  Versions before that had metal-gauss ahead for a wrong reason: our harness trained spirula on a
+  black background against images composited over white, which cost it 3–14 dB per scene
+  ([details](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#spirula-studio)).
+- LichtFeld Studio ran at its stock settings over white, with its photo corrections off. Its
+  7,000- and 15,000-step runs scored below its 4,000-step ones (lego −2.5 dB and drums −3.0 at
+  15,000 steps, ficus −6.1 at 7,000), so they were stopped after three scenes and its line ends at
+  4,000 steps.
 - msplat is 1.3–1.8× faster per step. metal-gauss still reaches better quality in the same time.
-- These are 7k-step numbers, not comparable to published 30k-step results.
+- Runs go up to 15,000 steps, so these are not comparable to published 30,000-step results.
 
 Per-scene margins with confidence intervals, Mip-NeRF 360, the full ladders and every caveat:
 **[docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md)**.
