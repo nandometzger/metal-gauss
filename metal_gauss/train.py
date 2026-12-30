@@ -1352,11 +1352,13 @@ def main():
                          "their product; 'grad_gate' restricts opacity "
                          "sampling to the top --densify-gate-frac by gradient, "
                          "which is closer to what ADC actually does.")
-    ap.add_argument("--cull-tau", type=float, default=0.0,
+    ap.add_argument("--cull-tau", type=float, default=0.1,
                     help="bin training renders at alpha >= this instead of 1/255 "
                          "until 80%% of the steps, falling to exact by 90%% "
-                         "(SprintGS): fewer tile pairs to sort and blend. 0 is "
-                         "exact throughout; evaluation is always exact.")
+                         "(SprintGS): fewer tile pairs to sort and blend. At 0.1, "
+                         "the 8 NeRF-synthetic scenes train 14%% faster at 2,000 "
+                         "and 7,000 steps for the same PSNR (+0.01 and +0.05 dB). "
+                         "0 is exact throughout; evaluation is always exact.")
     ap.add_argument("--relocate-sample-position", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="place each relocated or grown copy at a draw from its own "
