@@ -16,22 +16,36 @@ a reader can see which protocol produced the curve.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from bench.compare.collect_timelapse import STEPS  # noqa: E402
+from bench.paths import competitor_versions  # noqa: E402
 SRC = ROOT / "bench" / "results" / "timelapse_frames.json"
 OUT = ROOT / "bench" / "results" / "timelapse.html"           # artifact body
 OUT_STANDALONE = ROOT / "bench" / "results" / "timelapse_standalone.html"
 
 # metal-gauss leads because it is the subject of the page and readers scan
-# left-to-right; the competitors follow in finish order. With an equal wall-clock
-# budget every lane ends within ~60s of the others, so ordering no longer encodes
-# anything about the result and may as well aid reading.
+# left-to-right. The others follow in the order of their colours: slots 1-5 of
+# the validated categorical palette, which the GIF and the charts share, so
+# neighbouring lanes pass the colour-vision checks. With an equal wall-clock
+# budget every lane ends within ~60s of the others, so the order encodes
+# nothing about the result. LichtFeld is a dev-branch build and says so.
 LANES = [
-    ("metal-gauss", "metal-gauss", "this repo -- Metal kernels, MCMC, 100k cap -- 15,000 it"),
-    ("brush", "Brush", "WGPU, stock defaults -- 7,000 it"),
-    ("msplat", "msplat", "Nerfstudio-style ADC, stock defaults -- 19,000 it"),
-    ("spirula", "spirula-studio", "Vulkan/MoltenVK, synthetic preset -- 5,500 it"),
+    ("metal-gauss", "metal-gauss",
+     f"this repo -- Metal kernels, MCMC, current defaults -- {STEPS['metal-gauss']:,} it"),
+    ("spirula", "spirula-studio",
+     f"Vulkan/MoltenVK, synthetic preset, white background -- {STEPS['spirula']:,} it"),
+    ("lichtfeld", "LichtFeld Studio (dev)",
+     f"dev branch {competitor_versions().get('lichtfeld', {}).get('commit', '?')[:7]}, "
+     f"Metal, stock MRNF, white background -- one run per frame, "
+     f"up to {STEPS['lichtfeld-ladder']:,} it"),
+    ("msplat", "msplat",
+     f"Nerfstudio-style ADC, stock defaults -- one run per frame, "
+     f"up to {STEPS['msplat-ladder']:,} it"),
+    ("brush", "Brush", f"WGPU, stock defaults -- {STEPS['brush']:,} it"),
 ]
 THRESHOLDS = [20, 24, 27, 30]
 
@@ -95,9 +109,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
   --line:#C7CCD4; --hair:#D8DCE2;
   --ink:#141920; --dim:#5B626D;
   --stage:#0F1216; --stage-ink:#E9E6DF; --stage-line:#242A32;
-  --ours:#8A6A0F; --msplat:#26697A; --brush:#6A4F6E; --spirula:#3F6B4A;
-  --ours-soft:#BDA14233; --msplat-soft:#26697A22; --brush-soft:#6A4F6E22;
-  --spirula-soft:#3F6B4A22;
+  --ours:#257DE0; --spirula:#F47230; --lichtfeld:#00B894; --msplat:#F2A600; --brush:#EE7FAC;
+  --ours-soft:#257DE033; --spirula-soft:#F4723022; --lichtfeld-soft:#00B89422;
+  --msplat-soft:#F2A60022; --brush-soft:#EE7FAC22;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -105,9 +119,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
     --line:#2B313A; --hair:#232830;
     --ink:#E9E6DF; --dim:#89909B;
     --stage:#0B0E12; --stage-ink:#E9E6DF; --stage-line:#20262E;
-    --ours:#D9B94E; --msplat:#7FBECB; --brush:#BC9FB8; --spirula:#8FB894;
-    --ours-soft:#D9B94E22; --msplat-soft:#7FBECB1F; --brush-soft:#BC9FB81F;
-    --spirula-soft:#8FB8941F;
+    --ours:#338CED; --spirula:#E76624; --lichtfeld:#00A888; --msplat:#D28E05; --brush:#E24D8B;
+    --ours-soft:#338CED22; --spirula-soft:#E766241F; --lichtfeld-soft:#00A8881F;
+    --msplat-soft:#D28E051F; --brush-soft:#E24D8B1F;
   }
 }
 :root[data-theme="dark"]{
@@ -115,9 +129,9 @@ TEMPLATE = r"""<title>Splats Against the Clock</title>
   --line:#2B313A; --hair:#232830;
   --ink:#E9E6DF; --dim:#89909B;
   --stage:#0B0E12; --stage-ink:#E9E6DF; --stage-line:#20262E;
-  --ours:#D9B94E; --msplat:#7FBECB; --brush:#BC9FB8; --spirula:#8FB894;
-  --ours-soft:#D9B94E22; --msplat-soft:#7FBECB1F; --brush-soft:#BC9FB81F;
-  --spirula-soft:#8FB8941F;
+  --ours:#338CED; --spirula:#E76624; --lichtfeld:#00A888; --msplat:#D28E05; --brush:#E24D8B;
+  --ours-soft:#338CED22; --spirula-soft:#E766241F; --lichtfeld-soft:#00A8881F;
+  --msplat-soft:#D28E051F; --brush-soft:#E24D8B1F;
 }
 
 *{box-sizing:border-box}
@@ -260,7 +274,7 @@ td.no{color:var(--dim)}
   <header class="top">
     <div>
       <h1>Splats Against the Clock</h1>
-      <p class="sub">Four Gaussian-splatting trainers reconstructing the same
+      <p class="sub">Five Gaussian-splatting trainers reconstructing the same
       scene from the same seed point cloud. Every lane gets the <b>same
       ~390&nbsp;second budget</b> and runs however many iterations fit, because
       matching iteration counts across trainers whose per-step cost differs
@@ -301,8 +315,8 @@ td.no{color:var(--dim)}
 
 <script>
 const D = __DATA__;
-const CVAR = {"metal-gauss":"--ours", "msplat":"--msplat", "brush":"--brush",
-              "spirula":"--spirula"};
+const CVAR = {"metal-gauss":"--ours", "spirula":"--spirula", "lichtfeld":"--lichtfeld",
+              "msplat":"--msplat", "brush":"--brush"};
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 const T_END = Math.max(...D.lanes.map(l => l.frames[l.frames.length-1].t));

@@ -24,14 +24,25 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "bench" / "results" / "timelapse_frames.json"
 # metal-gauss first: it is the subject, and readers scan left-to-right.
-# Competitors follow in finish order. Equal wall-clock means every lane ends
-# within ~60s of the others, so the order encodes nothing about the result.
-LANES = [("metal-gauss", "metal-gauss"), ("brush", "Brush"),
-         ("msplat", "msplat"), ("spirula", "spirula-studio")]
-# Same palette as the HTML page: accent is lego's own DC colour.
-COL = {"metal-gauss": (217, 185, 78), "msplat": (127, 190, 203),
-       "brush": (188, 159, 184), "spirula": (143, 184, 148)}
+# Each trainer keeps one colour across the GIF, the page and the charts:
+# slots 1-5 of the validated categorical palette, dark steps, in slot order,
+# so every pair of neighbouring lanes passes the colour-vision checks
+# (worst adjacent CVD delta E 11.1). Names are on every lane, so colour never
+# identifies one alone. LichtFeld is a dev-branch build and says so.
+LANES = [("metal-gauss", "metal-gauss"), ("spirula", "spirula-studio"),
+         ("lichtfeld", "LichtFeld (dev)"), ("msplat", "msplat"), ("brush", "Brush")]
+COL = {"metal-gauss": (51, 140, 237), "spirula": (231, 102, 36),
+       "lichtfeld": (0, 168, 136), "msplat": (210, 142, 5), "brush": (226, 77, 139)}
 BG, PANEL, INK, DIM = (17, 20, 25), (24, 28, 34), (233, 230, 223), (137, 144, 155)
+
+
+def fmt_splats(n: int) -> str:
+    """A splat count short enough for a third of a panel: 5.0M, 312k, 9,876."""
+    if n >= 1_000_000:
+        return f"{n / 1e6:.1f}M"
+    if n >= 10_000:
+        return f"{n / 1e3:.0f}k"
+    return f"{n:,}"
 
 
 def _font(size, bold=False):
@@ -53,9 +64,9 @@ def _font(size, bold=False):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "assets" / "timelapse.gif"))
-    # 4 lanes at 250px would be a 1048px-wide GIF; 200px keeps it near the
-    # same total width as the 3-lane version and well under the size target.
-    ap.add_argument("--panel", type=int, default=200)
+    # 5 lanes at 180px make a 972px-wide GIF, near the 4-lane version's 860
+    # and well under the size target.
+    ap.add_argument("--panel", type=int, default=180)
     ap.add_argument("--frames", type=int, default=110)
     ap.add_argument("--fps", type=int, default=12)
     ap.add_argument("--hold", type=float, default=2.0,
@@ -90,7 +101,8 @@ def main() -> None:
         clock = f"{t:6.1f}s"
         d.text((W - pad - d.textlength(clock, font=f_clock), 8), clock,
                font=f_clock, fill=INK)
-        d.text((pad + 2, 38), "lego  ·  held-out view  ·  metrics over 20 views @800px",
+        d.text((pad + 2, 38), "lego  ·  held-out view  ·  metrics over 20 views @800px  ·  "
+               "msplat and LichtFeld: each frame ends a separate run",
                font=f_note, fill=DIM)
 
         for j, ln in enumerate(lanes):
@@ -118,7 +130,7 @@ def main() -> None:
                 for k, (lab, val) in enumerate((
                         ("PSNR", f"{cur['psnr']:.2f}"),
                         ("SSIM", f"{cur['ssim']:.4f}"),
-                        ("SPLATS", f"{cur['n']:,}"))):
+                        ("SPLATS", fmt_splats(cur["n"])))):
                     cx = x + P * (k + .5) / 3
                     d.text((cx - d.textlength(lab, font=f_lab) / 2, ry), lab,
                            font=f_lab, fill=DIM)
