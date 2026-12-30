@@ -38,8 +38,6 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from bench.paths import competitor_versions, lichtfeld_bin  # noqa: E402
@@ -48,7 +46,9 @@ BIN = Path(lichtfeld_bin())
 RESULTS = ROOT / "bench" / "results"
 # LichtFeld's internal frame is the dataset's with y and z negated: a 180
 # degree turn about x, which is its own inverse.
-_TURN_ABOUT_X = np.array([1, -1, -1], np.float32)
+# A tuple, not an array: this module is imported by the CPU-only CI job,
+# which has no numpy, so numpy is imported only where a ply is edited.
+_TURN_ABOUT_X = (1, -1, -1)
 
 
 # The non-stock settings, recorded with every result. See the module docstring.
@@ -77,6 +77,7 @@ def to_dataset_frame(src: Path, dst: Path) -> None:
     Edits the raw fields rather than round-tripping through Splats, so the
     scales, opacities and every field this does not need are byte-identical.
     """
+    import numpy as np
     from plyfile import PlyData, PlyElement
 
     from metal_gauss.spz import change_frame
@@ -93,7 +94,7 @@ def to_dataset_frame(src: Path, dst: Path) -> None:
         sh[:, 0, c] = v[f"f_dc_{c}"]
         for k in range(per):
             sh[:, 1 + k, c] = v[rest[c * per + k]]
-    means, wxyz, sh = change_frame(means, wxyz, sh, _TURN_ABOUT_X)
+    means, wxyz, sh = change_frame(means, wxyz, sh, np.array(_TURN_ABOUT_X, np.float32))
     for i, axis in enumerate("xyz"):
         v[axis] = means[:, i]
     for i in range(4):
