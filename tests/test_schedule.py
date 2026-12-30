@@ -70,6 +70,47 @@ def test_the_evaluations_still_to_come_are_counted():
     assert _eta(step=100, steps=2_000, eval_every=500, eval_s=20.0) == pytest.approx(99.0)
 
 
+def _remaining_by_summing(step, *, steps, recent_step_s, eval_every, eval_s, **schedule):
+    """The estimate as first written: a sum over every remaining step."""
+    from metal_gauss.schedule import step_cost
+    now = step_cost(step, steps=steps, **schedule)
+    work = sum(step_cost(s, steps=steps, **schedule) for s in range(step + 1, steps + 1))
+    evals = len({s for s in range(step + 1, steps + 1)
+                 if (eval_every > 0 and s % eval_every == 0) or s == steps})
+    return recent_step_s * work / now + evals * eval_s
+
+
+@pytest.mark.parametrize("over", [
+    {}, {"grow": True}, {"num_downscales": 2, "resolution_schedule": 333},
+    {"num_downscales": 2, "resolution_schedule": 333, "grow": True, "eval_every": 250,
+     "eval_s": 3.0},
+    {"eval_every": 0, "eval_s": 5.0}, {"eval_every": 1_000, "eval_s": 5.0},
+])
+def test_the_estimate_matches_summing_every_remaining_step(over):
+    for step in (0, 1, 10, 332, 333, 500, 999, 1_000):
+        values = {"steps": 1_000, "recent_step_s": 0.01, "eval_every": 10_000, "eval_s": 0.0,
+                  "num_downscales": 0, "resolution_schedule": 1_000, "grow": False,
+                  "start_active": 50_000, "budget": 100_000, "grow_until_frac": 0.7}
+        values.update(over)
+        want = _remaining_by_summing(step, **values)
+        assert _eta(step=step, **over) == pytest.approx(want, rel=1e-9, abs=1e-9), step
+
+
+def test_the_estimate_costs_the_same_late_and_early_in_a_long_run():
+    """The trainer asks every step. Summing the steps left made a 15,000-step
+    run spend ~51 s of CPU on its own progress line; with the work per step
+    tabulated once, a call is a lookup."""
+    import time
+    kw = dict(steps=15_000, recent_step_s=0.01, eval_every=15_000, eval_s=1.0,
+              num_downscales=2, resolution_schedule=5_000, grow=True,
+              start_active=100_000, budget=100_000, grow_until_frac=0.5)
+    remaining_s(1, **kw)                         # tabulates the run once
+    t = time.perf_counter()
+    for step in range(1, 15_001, 15):
+        remaining_s(step, **kw)
+    assert (time.perf_counter() - t) / 1_000 < 50e-6
+
+
 def test_an_unknown_step_time_gives_no_estimate():
     assert remaining_s(10, steps=1_000, recent_step_s=0.0, eval_every=100, eval_s=0.0,
                        num_downscales=0, resolution_schedule=1_000, grow=False,
