@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from metal_gauss.schedule import format_duration, remaining_s, resolve_training_schedule
+from metal_gauss.schedule import (EXACT_CULL_TAU, cull_tau, format_duration, remaining_s,
+                                   resolve_training_schedule)
 
 
 def _resolve(**overrides):
@@ -187,3 +188,30 @@ def test_steps_scaler_must_be_positive_and_finite():
     for value in (0.0, -0.5, float("inf"), float("nan")):
         with pytest.raises(ValueError, match="greater than zero"):
             _resolve(steps_scaler=value)
+
+
+# ---------------------------------------------------------------- tile culling
+
+def test_culling_is_coarse_early_and_exact_for_the_last_tenth():
+    """SprintGS's schedule: tau until 80% of the run, a log-smooth fall to
+    1/255 by 90%, then exact -- so the model the run ends on is trained, and
+    scored, on the exact footprint."""
+    steps = 10_000
+    assert cull_tau(1, steps, 0.10) == pytest.approx(0.10)
+    assert cull_tau(8_000, steps, 0.10) == pytest.approx(0.10)
+    mid = cull_tau(8_500, steps, 0.10)
+    assert mid == pytest.approx((0.10 * EXACT_CULL_TAU) ** 0.5)   # halfway in log
+    for s in (9_000, 9_001, 9_999, 10_000):
+        assert cull_tau(s, steps, 0.10) is None
+
+
+def test_culling_never_rises_during_a_run():
+    steps = 3_000
+    taus = [cull_tau(s, steps, 0.05) or EXACT_CULL_TAU for s in range(1, steps + 1)]
+    assert all(a >= b for a, b in zip(taus, taus[1:]))
+    assert min(taus) == EXACT_CULL_TAU
+
+
+def test_culling_off_or_no_coarser_than_exact_is_always_exact():
+    for tau in (0.0, None, EXACT_CULL_TAU, 1e-4):
+        assert all(cull_tau(s, 1_000, tau) is None for s in (1, 500, 1_000))

@@ -30,6 +30,7 @@ from metal_gauss.dataset import Scene, downscaled, load_scene
 from metal_gauss.io import splat_count
 from metal_gauss.schedule import (auto_budget, format_duration,  # noqa: F401
                                   remaining_s, resolve_training_schedule)
+from metal_gauss.schedule import cull_tau as cull_tau_at
 from metal_gauss.appearance import AppearanceModel
 from metal_gauss.mcmc import add_noise, grow, relocate
 from metal_gauss.mipfilter import apply_3d_filter, compute_3d_filter
@@ -395,7 +396,7 @@ def splat_batch(p: dict, active: int, sh_deg: int = 3, antialias: bool = False,
 
 def render_view(p: dict, v, active: int, sh_deg: int = 3,
                 background=(0.0, 0.0, 0.0), antialias: bool = False,
-                absgrad_out=None, filter_3d=None):
+                absgrad_out=None, filter_3d=None, cull_tau=None):
     """One rendered view, exactly as training renders it.
 
     v.K and v.viewmat stay on the HOST on purpose: the kernel reads both there,
@@ -407,7 +408,8 @@ def render_view(p: dict, v, active: int, sh_deg: int = 3,
         b.means, b.quats, b.scales, b.opacities, b.sh,
         v.K, v.viewmat, W, H,
         sh_degree=sh_deg, backend="metal", sh_rest=b.sh_rest,
-        background=background, antialias=antialias, absgrad_out=absgrad_out)
+        background=background, antialias=antialias, absgrad_out=absgrad_out,
+        cull_tau=cull_tau)
 
 
 # ---------------------------------------------------------------- checkpoints
@@ -807,7 +809,8 @@ def train(args) -> dict:
         rgb, alpha, info = render_view(p, v, active, sh_deg, bg,
                                        antialias=args.antialias,
                                        absgrad_out=grad_sum if use_absgrad else None,
-                                       filter_3d=filter_3d)
+                                       filter_3d=filter_3d,
+                                       cull_tau=cull_tau_at(step, args.steps, args.cull_tau))
         gt = v.image.to(device).float() / 255.0
         # Correct the RENDER (not the ground truth) so the exported splat stays
         # in the true photometric space and held-out views need no transform.
@@ -1315,6 +1318,11 @@ def main():
                          "their product; 'grad_gate' restricts opacity "
                          "sampling to the top --densify-gate-frac by gradient, "
                          "which is closer to what ADC actually does.")
+    ap.add_argument("--cull-tau", type=float, default=0.0,
+                    help="bin training renders at alpha >= this instead of 1/255 "
+                         "until 80%% of the steps, falling to exact by 90%% "
+                         "(SprintGS): fewer tile pairs to sort and blend. 0 is "
+                         "exact throughout; evaluation is always exact.")
     ap.add_argument("--relocate-sample-position", action=argparse.BooleanOptionalAction,
                     default=False,
                     help="place each relocated or grown copy at a draw from its own "

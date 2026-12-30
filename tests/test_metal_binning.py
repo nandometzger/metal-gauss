@@ -124,3 +124,64 @@ def test_each_tile_lists_its_gaussians_front_to_back(tile):
     # every valid gaussian that claims a tile appears in it exactly once
     pairs = tile_of * (valid.numel() + 1) + gid.cpu().long()
     assert pairs.unique().numel() == pairs.numel()
+
+
+# ---------------------------------------------------------------- coarse culling
+# SprintGS-style scheduled culling: bin at alpha >= tau, with a floor of 15% of
+# the exact squared extent, by handing preprocess and binning a smaller
+# opacity while the rasteriser composites with the real one.
+
+def _pairs(ext, s, op_bin, tile=16):
+    from metal_gauss.metal_backend import build_tile_lists_metal
+    W, H = s["W"], s["H"]
+    vm = torch.eye(4)
+    cc = (-vm[:3, :3].T @ vm[:3, 3]).contiguous()
+    f = 200.0
+    uv, conic, depth, rxy, valid, color = ext.preprocess_forward(
+        s["means"], s["quats"], s["scales"], s["sh"], s["sh"], op_bin,
+        vm.contiguous(), f, f, W / 2, H / 2, W, H, 0.01, 100.0, 0.3,
+        1.0 * max(W, H), cc, 3)
+    ids, offs, _ = build_tile_lists_metal(uv, rxy, depth, valid, conic, op_bin, W, H, tile)
+    tile_of = torch.repeat_interleave(
+        torch.arange(offs.numel() - 1, device=DEV), (offs[1:] - offs[:-1]).long())
+    pairs = set(zip(tile_of.tolist(), ids.tolist()))
+    return pairs, uv, valid
+
+
+def test_exact_culling_hands_the_kernels_the_real_opacity():
+    from metal_gauss.metal_backend import cull_opacity
+    op = torch.rand(100, device=DEV)
+    assert cull_opacity(op, None) is op
+
+
+def test_a_coarser_threshold_keeps_a_subset_of_the_exact_pairs():
+    from metal_gauss.metal_backend import _load, cull_opacity
+    ext, s = _load(), _scene(N=4000)
+    exact, _, _ = _pairs(ext, s, s["op"])
+    coarse, _, _ = _pairs(ext, s, cull_opacity(s["op"], 0.10))
+    assert coarse < exact                       # strict subset
+    assert len(coarse) < 0.8 * len(exact)
+
+
+def test_the_floor_keeps_every_visible_splat_in_its_own_tile():
+    """Without the floor a splat fainter than tau would vanish from binning,
+    get no gradient, and could never become brighter."""
+    from metal_gauss.metal_backend import _load, cull_opacity
+    ext, s = _load(), _scene(N=4000)
+    s["op"] = torch.full_like(s["op"], 0.02)    # all fainter than tau
+    coarse, uv, valid = _pairs(ext, s, cull_opacity(s["op"], 0.10))
+    inside = (valid.bool() & (uv[:, 0] >= 0) & (uv[:, 0] < s["W"])
+              & (uv[:, 1] >= 0) & (uv[:, 1] < s["H"]))
+    binned = {g for _, g in coarse}
+    assert set(inside.nonzero().flatten().tolist()) <= binned
+
+
+def test_faint_splats_still_learn_their_opacity_under_coarse_culling():
+    from metal_gauss.metal_backend import render
+    s = _scene(N=2000)
+    op = torch.full((2000,), 0.03, device=DEV, requires_grad=True)
+    K = torch.tensor([[200.0, 0, s["W"] / 2], [0, 200.0, s["H"] / 2], [0, 0, 1]])
+    rgb, _, _ = render(s["means"], s["quats"], s["scales"], op, s["sh"], K,
+                       torch.eye(4), s["W"], s["H"], cull_tau=0.10)
+    rgb.sum().backward()
+    assert (op.grad != 0).float().mean() > 0.5
