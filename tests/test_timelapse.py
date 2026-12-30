@@ -316,3 +316,20 @@ def test_spirula_rung_is_the_benchmark_command_and_must_reach_its_steps(tmp_path
 def test_gif_says_every_frame_is_a_finished_run():
     from bench.compare import render_timelapse_gif as gif
     assert "every frame is a finished run" in gif.SUBTITLE
+
+
+def test_a_run_beaten_to_the_finish_by_a_longer_run_is_not_shown():
+    """Brush's 8500-step run finished at 275 s, its 7000-step run at 285 s. Shown
+    by finishing time, the panel would fall back to the shorter, worse run;
+    what you have at 285 s is the 8500-step result."""
+    from bench.compare.render_timelapse import undominated
+    rows = [{"impl": "brush", "ply": "a", "t": 225.0, "iters": 6000},
+            {"impl": "brush", "ply": "b", "t": 285.0, "iters": 7000},
+            {"impl": "brush", "ply": "c", "t": 274.5, "iters": 8500},
+            {"impl": "brush", "done_at": 321.2},
+            {"impl": "msplat", "ply": "d", "t": 8.3, "iters": 1000},
+            {"impl": "msplat", "ply": "e", "t": 6.6, "iters": 1500},
+            # single-run checkpoints carry no step count and are kept as they are
+            {"impl": "spirula", "ply": "f", "t": 9.0}, {"impl": "spirula", "ply": "g", "t": 4.0}]
+    kept = undominated(rows)
+    assert [r.get("ply") for r in kept] == ["a", "c", None, "e", "f", "g"]
