@@ -97,3 +97,14 @@ def test_lichtfeld_is_labelled_a_dev_build_wherever_it_is_shown():
     assert dict(gif.LANES)["lichtfeld"] == "LichtFeld (dev)"
     lane = next(l for l in page.LANES if l[0] == "lichtfeld")
     assert "(dev)" in lane[1] and "dev branch" in lane[2]
+
+
+def test_metal_gauss_lane_is_a_step_count_the_benchmark_measured():
+    """28000 steps resolved to 500k splats and trained at quarter resolution to
+    step 9333: a run no benchmark row describes. It took 947 s, not 390, and
+    showed 26 dB at 390 s against its own 15000-step row's 34.9 at 198 s."""
+    import json
+    root = Path(__file__).resolve().parents[1]
+    rows = json.loads((root / "bench/results/sweep8_sb/lego_metal-gauss.json")
+                      .read_text())["rows"]
+    assert ct.STEPS["metal-gauss"] in {r["iters"] for r in rows}

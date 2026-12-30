@@ -48,11 +48,17 @@ from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
 #   metal-gauss  7000 -> 82s, 15000 -> 198s     brush     7000 -> 265s, 15000 -> 617s
 #   msplat       7000 -> 39s, 15000 -> 198s     spirula   7000 -> 398s
 #   lichtfeld    1000 -> 158s, 2000 -> 386s
-# metal-gauss, msplat and brush are extrapolated or interpolated to land near
-# 390s. Slight over/undershoot is harmless: the animation plots real elapsed
-# time, so a lane that finishes at 370s or 410s simply stamps DONE there.
+# msplat and brush are interpolated to land near 390s. Slight over/undershoot
+# is harmless: the animation plots real elapsed time, so a lane that finishes
+# at 370s or 410s simply stamps DONE there.
+#
+# metal-gauss is NOT extrapolated: it runs 15000 steps, its largest benchmark
+# row, and stamps DONE early. Past 15000 steps auto_budget ramps to 500k splats
+# and the default resolution schedule (steps // 3) stretches, so a longer run is
+# a configuration no benchmark row measured. 28000 steps was tried: 500k
+# splats, quarter resolution until step 9333, 947s, and 26 dB at 390s.
 WALL_BUDGET_S = 390
-STEPS = {"metal-gauss": 28000, "msplat-ladder": 20000, "brush": 10000,
+STEPS = {"metal-gauss": 15000, "msplat-ladder": 20000, "brush": 10000,
          "spirula": 7000, "lichtfeld-ladder": 2000}
 DEFAULT_IMPLS = ["metal-gauss", "spirula", "lichtfeld-ladder", "msplat-ladder", "brush"]
 # LichtFeld's cost rises steeply until it reaches its 5M-splat cap near 1000
