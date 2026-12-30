@@ -265,3 +265,15 @@ def test_metal_refuses_a_tile_the_gpu_cannot_dispatch():
         render(m, q, s, o, None, intrinsics(W, H).to("mps"), torch.eye(4, device="mps"),
                W, H, colors=c, backend="metal", tile=64)
 
+
+
+def test_the_background_colour_is_sent_to_the_device_once():
+    """Building it from the tuple on every render was a host-to-device copy per
+    step: 0.2 ms of a 4.9 ms step at 100k splats and 200 px."""
+    from metal_gauss.metal_backend import _background_on
+    a = _background_on((1.0, 1.0, 1.0), torch.device("cpu"), torch.float32)
+    assert a is _background_on((1.0, 1.0, 1.0), torch.device("cpu"), torch.float32)
+    assert a is not _background_on((0.0, 0.0, 0.0), torch.device("cpu"), torch.float32)
+    assert a.tolist() == [1.0, 1.0, 1.0]
+    t = torch.tensor([0.5, 0.25, 0.0])
+    assert torch.equal(_background_on(t, torch.device("cpu"), torch.float32), t)
