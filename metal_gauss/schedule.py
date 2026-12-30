@@ -191,32 +191,38 @@ def default_start_active(budget: int) -> int:
 def auto_budget(steps: int) -> int:
     """Capacity that suits the step budget.
 
-    Measured on lego, scored on the official test split (bench/results/
-    capacity_sweep.json). A fixed 300k -- the old default -- is not merely slow
-    at short budgets, it is WORSE, because that many randomly-initialised
-    splats cannot organise in a few thousand steps:
+    8 NeRF-synthetic scenes, validation views, same seed, on the code since
+    perf round 2 (bench/results/capacity_val_*.json). Mean PSNR, and minutes
+    for all 8 scenes on an M5 MacBook Air:
 
-        iters    30k budget       100k budget      300k budget
-         1000  22.89 @ 0.88min  23.89 @ 1.13min  17.09 @ 2.25min
-         2000  25.11 @ 1.41     26.32 @ 1.80     22.72 @ 3.96
-         4000  26.93 @ 2.39     28.49 @ 2.99     26.48 @ 6.57
-         7000       --          30.26 @ 5.10     29.61 @ 9.63
-        15000       --          32.83 @ 10.92    33.73 @ 18.27
+        steps    100k budget      300k budget      300k - 100k
+         7000   33.30 @  9.5     33.86 @ 19.7     +0.56 dB [+0.15, +0.97]
+        15000   33.71 @ 21.1     34.03 @ 40.8     +0.32 dB [+0.03, +0.61]
+        30000   33.70 @ 46.3     33.91 @ 84.4     +0.21 dB [-0.10, +0.52]
 
-    100k dominates 300k on BOTH axes everywhere up to 7k steps. Only at 15k
-    does the larger capacity earn its keep, and then it buys 0.9 dB for 1.7x
-    the wall-clock -- a genuine trade rather than a free win, so both remain on
-    the Pareto front and the user can pick with --budget.
+    Capacity is raised where it wins for the same wall-clock, since time is
+    what the user is spending. 300k at 15000 steps against 100k at 30000:
+    +0.33 dB [+0.04, +0.63], worst scene -0.01, in less time. 300k at 7000
+    against 100k at 15000: +0.14 dB [-0.12, +0.40], a tie, so a 7000-step run
+    keeps 100k and its speed.
 
-    The rising tail was an extrapolation when written -- the table above stops
-    at 15k steps and 300k splats -- and has since been tested at its far end:
+    So the 100k plateau runs to 10000 steps, the trainer's default, and rises
+    40 splats a step to 300k at 15000. It holds 300k until the old ramp, which
+    is unchanged, passes it at 20000 and reaches the 500k cap at 25000. Only
+    the 15000-step point moved on evidence; the budgets between measured
+    points are interpolated, and no run one step longer than another costs
+    twice the time. 30000 steps keeps 500k, the configuration the calibration
+    anchor was measured under (lego, test split: 35.88 dB at 500k against
+    35.48 at 300k; 3DGS-MCMC publishes 36.01).
+    The table says 30000 steps buy nothing over 15000 at either budget (-0.02
+    dB at 100k, -0.12 at 300k): what limits a long run is the schedule, not
+    capacity.
 
-        lego, 30k steps    300k budget  35.48 dB @ 42.9 min
-                           500k budget  35.88 dB @ 35.3 min   <- this function
-
-    +0.40 dB, and above the published 3DGS baseline (35.84). The wall-clock
-    difference is kernel work between the two runs, not capacity. The tail
-    between 15k and 30k steps remains interpolated rather than measured.
+    The plateau ended at 10000 once before, which put 300k on a 15000-step
+    run. On the code before perf round 2 that lost 3.9 dB on ficus, and 300k
+    lost to 100k on lego at every step count up to 7000 (bench/results/
+    capacity_sweep.json), so the plateau was moved to 15000. Neither holds
+    now. The 7000 row ran on battery power, the others on mains.
     """
     if steps < 1_000:
         # Very short runs want far less capacity than the 100k floor. Measured
@@ -236,30 +242,6 @@ def auto_budget(steps: int) -> int:
         # scene where the effect is weakest (+0.14 dB at 500 against +8.01 on
         # mic). Capacity effects here vary several-fold between scenes.
         return 30_000
-    # The plateau used to end at 10_000, which put 300k splats on a 15_000-step
-    # run. Measured at 15_000 steps with budget as the ONLY variable, three
-    # scenes, all three metrics:
-    #
-    #   scene   100k PSNR/SSIM/LPIPS      300k PSNR/SSIM/LPIPS      wall
-    #   ficus   30.66 / 0.980 / 0.019     26.76 / 0.968 / 0.041     2.0x
-    #   drums   25.50 / 0.949 / 0.052     25.16 / 0.948 / 0.050     2.0x
-    #   lego    33.01 / 0.969 / 0.026     34.24 / 0.977 / 0.016     2.0x
-    #
-    # 100k is +1.0 dB better on the 3-scene mean AND 2x faster. ficus prefers
-    # it on every metric by a wide margin; drums is a tie at half the cost;
-    # lego is the one scene that genuinely wants 300k, and pays double the
-    # wall-clock for +1.2 dB.
-    #
-    # Moving the plateau to 15_000 rather than deleting the ramp is deliberate:
-    # it leaves auto_budget(30_000) at the 500k cap, which is the configuration
-    # the calibration anchor was measured under (lego 35.88 dB against
-    # 3DGS-MCMC's published 36.01). Deleting the ramp would have invalidated a
-    # published number to fix a different one.
-    #
-    # STILL UNMEASURED above 15_000 except on lego at 30_000. The ramp's shape
-    # between 15k and 30k is interpolation, and the earlier version of this
-    # tail was validated on lego alone -- which is exactly how it came to put
-    # 300k on ficus and cost 3.9 dB.
 
 
 # ------------------------------------------------- shared step (see note)
@@ -271,9 +253,11 @@ def auto_budget(steps: int) -> int:
 # that had just landed. The construction below is the single definition both
 # use, so a profile cannot describe an optimiser or a call the trainer does not
 # make.
-    if steps <= 15_000:
+    if steps <= 10_000:
         return 100_000
-    return min(500_000, 100_000 + (steps - 15_000) * 40)
+    if steps <= 15_000:
+        return 100_000 + (steps - 10_000) * 40
+    return max(300_000, min(500_000, 100_000 + (steps - 15_000) * 40))
 
 
 # ---------------------------------------------------------------- tile culling

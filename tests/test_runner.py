@@ -305,17 +305,41 @@ def test_start_active_clamp_only_excused_when_it_actually_exceeded_budget():
 # auto_budget's capacity schedule. Both ends of it have shipped wrong once.
 # --------------------------------------------------------------------------
 
-def test_auto_budget_plateau_covers_15000_steps():
-    """The plateau must reach 15000, not stop at 10000.
+def test_auto_budget_reaches_300k_at_15000_steps_and_stays_100k_at_7000():
+    """Capacity is raised where it wins at equal wall-clock, not just at equal steps.
 
-    Measured at 15000 steps with budget as the only variable: 100k beats 300k
-    by +3.90 dB on ficus and +0.34 on drums and is 2x faster on both, losing
-    only on lego (-1.23). The three-scene mean favours 100k by 1.0 dB. A
-    plateau ending at 10000 put 300k on every 15000-step run.
+    8 NeRF-synthetic scenes, validation views, same seed. At 15000 steps 300k
+    beats 100k (+0.32 dB [+0.03, +0.61]) and beats 100k given the same time,
+    i.e. 30000 steps (+0.33 dB [+0.04, +0.63]). At 7000 steps it wins on steps
+    (+0.56 dB) but only ties 100k at 15000 steps for the same time (+0.14 dB
+    [-0.12, +0.40]), so a 7000-step run keeps its speed.
     """
     from metal_gauss.schedule import auto_budget
+    assert auto_budget(7_000) == 100_000
+    assert auto_budget(15_000) == 300_000
+
+
+def test_a_run_at_the_default_step_count_keeps_100k():
+    """--steps defaults to 10000, and nothing measured a budget between 100k and
+    300k, so the ramp starts where the default run stops."""
+    from metal_gauss.schedule import auto_budget
     assert auto_budget(10_000) == 100_000
-    assert auto_budget(15_000) == 100_000
+
+
+def test_auto_budget_has_no_jump_between_its_measured_points():
+    """A run one step longer must not cost twice the time."""
+    from metal_gauss.schedule import auto_budget
+    budgets = [auto_budget(s) for s in range(1_000, 40_001, 500)]
+    assert all(a <= b for a, b in zip(budgets, budgets[1:]))
+    assert max(b - a for a, b in zip(budgets, budgets[1:])) <= 20_000
+
+
+def test_auto_budget_from_20000_steps_is_what_it_was():
+    """Nothing measured a budget for 20000-25000 steps, so that stretch keeps
+    the ramp it had: only the 15000-step point moved, on 8-scene evidence."""
+    from metal_gauss.schedule import auto_budget
+    for steps in (20_000, 21_000, 22_500, 25_000, 30_000, 60_000):
+        assert auto_budget(steps) == min(500_000, 100_000 + (steps - 15_000) * 40), steps
 
 
 def test_auto_budget_still_reaches_500k_at_30000():
