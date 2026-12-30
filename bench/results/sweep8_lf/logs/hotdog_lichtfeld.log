@@ -1,0 +1,6 @@
+  lichtfeld    500    0.87 min        22.191 dB  5,000,000 splats
+  lichtfeld   1000    2.99 min        31.137 dB  5,000,000 splats
+  lichtfeld   2000    7.54 min        35.139 dB  5,000,000 splats
+  lichtfeld   4000   14.56 min        36.705 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/hotdog_lichtfeld.json.tmp

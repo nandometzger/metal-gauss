@@ -18,7 +18,8 @@ from bench.compare import setup_competitors as sc
 @pytest.fixture
 def third_party(tmp_path, monkeypatch):
     monkeypatch.setenv("METAL_GAUSS_THIRD_PARTY", str(tmp_path / "tp"))
-    for var in ("METAL_GAUSS_MSPLAT", "METAL_GAUSS_BRUSH", "METAL_GAUSS_SPIRULA"):
+    for var in ("METAL_GAUSS_MSPLAT", "METAL_GAUSS_BRUSH", "METAL_GAUSS_SPIRULA",
+                "METAL_GAUSS_LICHTFELD"):
         monkeypatch.delenv(var, raising=False)
     return tmp_path / "tp"
 
@@ -30,7 +31,8 @@ def test_msplat_is_not_looked_for_under_tmp(third_party):
 
 
 def test_every_competitor_resolves_under_third_party(third_party):
-    for resolve in (paths.msplat_bin, paths.brush_bin, paths.spirula_bin):
+    for resolve in (paths.msplat_bin, paths.brush_bin, paths.spirula_bin,
+                    paths.lichtfeld_bin):
         assert str(third_party) in resolve()
 
 

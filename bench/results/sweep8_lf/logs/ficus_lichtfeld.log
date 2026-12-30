@@ -1,0 +1,8 @@
+  lichtfeld    500    0.65 min        20.681 dB  4,041,111 splats
+  lichtfeld   1000    2.41 min        23.589 dB  5,000,000 splats
+  lichtfeld   2000    6.10 min        27.621 dB  5,000,000 splats
+  lichtfeld   4000   11.58 min        33.334 dB  5,000,000 splats
+  lichtfeld   7000   19.15 min        27.213 dB  5,000,000 splats
+  lichtfeld  15000   39.05 min        20.061 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/ficus_lichtfeld.json.tmp

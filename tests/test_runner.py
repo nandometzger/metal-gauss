@@ -465,3 +465,58 @@ def test_spirula_version_is_unknown_rather_than_guessed(tmp_path):
     run.mkdir()
     (run / "config.json").write_text(json.dumps({"preset": "synthetic"}))
     assert run_version(run) is None
+
+
+# --------------------------------------------------------------------------
+# LichtFeld Studio. Its defaults are set for real captures, and two of them
+# would quietly change what is measured on composited synthetic images:
+# a black background (the trap that cost spirula 3-14 dB here) and two
+# per-photo corrections whose learned state is not in the exported .ply.
+# Its export is also in its own frame, not the dataset's: that conversion is
+# tested in tests/test_lichtfeld_frame.py, which needs numpy.
+# --------------------------------------------------------------------------
+
+def test_lichtfeld_trains_on_the_white_background_its_images_were_composited_onto():
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert cmd[cmd.index("--bg-color") + 1] == "#FFFFFF"
+
+
+def test_lichtfeld_runs_headless_for_the_requested_steps_and_exports_a_ply():
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert "--headless" in cmd
+    assert cmd[cmd.index("--iter") + 1] == "500"
+    assert cmd[cmd.index("--export") + 1] == "ply"
+    assert cmd[cmd.index("-d") + 1] == "/d"
+    assert cmd[cmd.index("-o") + 1] == "/o"
+
+
+def test_lichtfeld_photo_corrections_are_off_for_synthetic_scenes():
+    """Calibration correction and exposure correction learn per-photo state
+    that the .ply does not carry, as the bilateral grid and per-pixel ISP do in
+    spirula, whose synthetic preset turns those off."""
+    from bench.compare.run_lichtfeld import train_cmd
+    cmd = train_cmd(data="/d", iters=500, outdir="/o")
+    assert "--no-calibration-correction" in cmd
+    assert "--no-exposure-correction" in cmd
+
+
+def test_lichtfeld_steps_come_from_what_it_logged():
+    from bench.compare.run_lichtfeld import steps_done
+    log = ("[07:22:16.178] [info] trainer.cpp:10023  Saving final project at iteration 500...\n"
+           "✓ Training completed in 37.596s (avg 13.3 iter/s)\n")
+    assert steps_done(log) == 500
+    assert steps_done("✓ Training completed in 1.0s\n") is None
+
+
+def test_a_running_lichtfeld_counts_as_a_gpu_competitor(monkeypatch):
+    """The timing guard matches executable names; LichtFeld's is its app name."""
+    import subprocess as sp
+    import bench.runner as R
+    ps = "  101 /Users/x/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio\n"
+
+    class Done:
+        stdout = ps
+    monkeypatch.setattr(sp, "run", lambda *a, **k: Done())
+    assert R.gpu_competitors() == ["LichtFeld-Studio (pid 101)"]

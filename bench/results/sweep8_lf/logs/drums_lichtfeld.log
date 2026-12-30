@@ -1,0 +1,8 @@
+  lichtfeld    500    0.64 min        17.878 dB  4,211,357 splats
+  lichtfeld   1000    2.49 min        21.047 dB  5,000,000 splats
+  lichtfeld   2000    6.20 min        23.955 dB  5,000,000 splats
+  lichtfeld   4000   11.69 min        24.553 dB  5,000,000 splats
+  lichtfeld   7000   20.26 min        23.185 dB  5,000,000 splats
+  lichtfeld  15000   42.15 min        21.516 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/drums_lichtfeld.json.tmp

@@ -1,0 +1,74 @@
+{
+  "scene": "data/nerf_synthetic/chair",
+  "resolution": 800,
+  "binary": "~/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio",
+  "lichtfeld_commit": "cdcaa3479",
+  "settings": [
+    "--bg-color",
+    "#FFFFFF",
+    "--no-calibration-correction",
+    "--no-exposure-correction"
+  ],
+  "rows": [
+    {
+      "impl": "lichtfeld",
+      "iters": 500,
+      "resolved_steps": 500,
+      "ok": true,
+      "wall_s": 40.3,
+      "psnr": 20.6993,
+      "ssim": 0.86316,
+      "lpips": null,
+      "n_splats": 4780921,
+      "build": {
+        "bin": "~/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio",
+        "branch": "dev",
+        "commit": "cdcaa3479",
+        "installed_at": "2026-12-29T07:30:52",
+        "note": "last dev commit whose upstream macOS CI built green; dev 3217995 fails to link without CUDA",
+        "source": "https://github.com/MrNeRF/LichtFeld-Studio",
+        "vcpkg": "9eec002df1cd"
+      }
+    },
+    {
+      "impl": "lichtfeld",
+      "iters": 1000,
+      "resolved_steps": 1000,
+      "ok": true,
+      "wall_s": 137.0,
+      "psnr": 25.0034,
+      "ssim": 0.92527,
+      "lpips": null,
+      "n_splats": 5000000,
+      "build": {
+        "bin": "~/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio",
+        "branch": "dev",
+        "commit": "cdcaa3479",
+        "installed_at": "2026-12-29T07:30:52",
+        "note": "last dev commit whose upstream macOS CI built green; dev 3217995 fails to link without CUDA",
+        "source": "https://github.com/MrNeRF/LichtFeld-Studio",
+        "vcpkg": "9eec002df1cd"
+      }
+    },
+    {
+      "impl": "lichtfeld",
+      "iters": 2000,
+      "resolved_steps": 2000,
+      "ok": true,
+      "wall_s": 353.9,
+      "psnr": 31.3055,
+      "ssim": 0.9724,
+      "lpips": null,
+      "n_splats": 5000000,
+      "build": {
+        "bin": "~/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio",
+        "branch": "dev",
+        "commit": "cdcaa3479",
+        "installed_at": "2026-12-29T07:30:52",
+        "note": "last dev commit whose upstream macOS CI built green; dev 3217995 fails to link without CUDA",
+        "source": "https://github.com/MrNeRF/LichtFeld-Studio",
+        "vcpkg": "9eec002df1cd"
+      }
+    }
+  ]
+}
