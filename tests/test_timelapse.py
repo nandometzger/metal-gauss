@@ -5,6 +5,7 @@ from the benchmark (spirula on black, say) shows a result no table contains.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,17 @@ def test_spirula_lane_is_the_benchmark_command_plus_its_checkpoints(tmp_path):
 def test_every_default_lane_has_a_step_count():
     assert set(ct.DEFAULT_IMPLS) <= set(ct.STEPS)
     assert "lichtfeld-ladder" in ct.DEFAULT_IMPLS
+
+
+def test_every_default_lane_is_a_ladder_of_finished_runs():
+    """A frame is what you have if you stop training then. Mid-run checkpoints
+    of one long run showed metal-gauss at 21-27 dB for its first 100 s (its
+    coarse-to-fine schedule), while its finished 4000-step run has 32.6 at 46 s."""
+    assert all(i.endswith("-ladder") for i in ct.DEFAULT_IMPLS)
+    for impl in ct.DEFAULT_IMPLS:
+        rungs = ct.ladder_rungs(impl, ct.STEPS[impl])
+        assert rungs == sorted(set(rungs)) and rungs[-1] == ct.STEPS[impl]
+        assert len(rungs) >= 9
 
 
 def test_lichtfeld_ladder_rises_to_its_step_count():
@@ -107,7 +119,7 @@ def test_metal_gauss_lane_is_a_step_count_the_benchmark_measured():
     root = Path(__file__).resolve().parents[1]
     rows = json.loads((root / "bench/results/sweep8_sb/lego_metal-gauss.json")
                       .read_text())["rows"]
-    assert ct.STEPS["metal-gauss"] in {r["iters"] for r in rows}
+    assert ct.STEPS["metal-gauss-ladder"] in {r["iters"] for r in rows}
 
 
 # --------------------------------------------------------------------------
@@ -193,19 +205,6 @@ def test_the_page_footnote_states_no_result_it_did_not_compute():
     assert "147" not in page.TEMPLATE
 
 
-def test_the_page_cites_the_resolution_schedule_the_trainer_resolves():
-    from bench.compare import build_timelapse_page as page
-    from metal_gauss.schedule import resolve_training_schedule
-    steps = ct.STEPS["metal-gauss"]
-    got = resolve_training_schedule(
-        steps=steps, steps_scaler=1.0, budget=None, start_active=50_000,
-        relocate_every=100, eval_every=steps * 10, sh_warmup=1000,
-        resolution_schedule=None, filter_3d_every=0, export_every=0)
-    assert page.metal_gauss_schedule() == {"steps": steps,
-                                           "res_every": got["resolution_schedule"],
-                                           "budget": got["budget"]}
-
-
 def test_gif_palette_swatch_holds_every_colour_the_ui_draws():
     """The GIF has one shared palette. Built from moving panels alone, it gave
     LichtFeld's teal bar to grey and Brush's magenta to red."""
@@ -244,3 +243,76 @@ def test_the_frames_renderer_reads_only_the_one_recording():
     import inspect
     from bench.compare import render_timelapse
     assert "timelapse_msplat" not in inspect.getsource(render_timelapse)
+
+
+
+# --------------------------------------------------------------------------
+# Every rung is the benchmark's own run at that step count, timed from launch.
+# --------------------------------------------------------------------------
+
+def test_metal_gauss_rung_is_the_benchmark_run(tmp_path, monkeypatch):
+    from bench.compare import pareto
+    specs = []
+    def fake_run(spec):
+        specs.append(spec)
+        Path(spec["export"]).write_bytes(b"ply")
+        return {"resolved": {"steps": spec["steps"]}}
+    monkeypatch.setattr(ct, "run_trainer", fake_run)
+    rows = ct.collect("metal-gauss-ladder", Path("data/lego"), "/tmp/ns", 1000, 0,
+                      tmp_path / "mg", 800)
+    frames = [r for r in rows if "ply" in r]
+    assert [r["iters"] for r in frames] == ct.ladder_rungs("metal-gauss-ladder", 1000)
+    for r, spec in zip(frames, specs):
+        assert r["impl"] == "metal-gauss" and r["t"] >= 0
+        assert spec == pareto.metal_gauss_spec(Path("data/lego"), r["iters"], 800, r["ply"])
+    assert rows[-1] == {"impl": "metal-gauss", "done_at": frames[-1]["t"]}
+
+
+def test_brush_rung_is_the_benchmark_command(tmp_path, monkeypatch):
+    from bench.compare import pareto
+    calls = []
+    def fake(cmd, **kw):
+        cmd = [str(c) for c in cmd]
+        calls.append((cmd, kw.get("cwd")))
+        out = Path(cmd[cmd.index("--export-path") + 1])
+        n = cmd[cmd.index("--total-steps") + 1]
+        (out / cmd[cmd.index("--export-name") + 1].replace("{iter}", n)).write_bytes(b"ply")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(ct.subprocess, "run", fake)
+    rows = ct.collect("brush-ladder", Path("data/lego"), "/tmp/ns", 1000, 0,
+                      tmp_path / "br", 800)
+    frames = [r for r in rows if "ply" in r]
+    assert [r["iters"] for r in frames] == ct.ladder_rungs("brush-ladder", 1000)
+    for r, (cmd, cwd) in zip(frames, calls):
+        want, want_cwd = pareto.brush_cmd(Path("data/lego"), r["iters"], 800, Path(r["ply"]))
+        assert (cmd, cwd) == ([str(c) for c in want], want_cwd)
+        assert Path(r["ply"]).exists()
+
+
+def test_spirula_rung_is_the_benchmark_command_and_must_reach_its_steps(tmp_path, monkeypatch):
+    calls = []
+    def fake(cmd, **kw):
+        cmd = [str(c) for c in cmd]
+        calls.append(cmd)
+        n = int(cmd[cmd.index("--num-iterations") + 1])
+        run = Path(cmd[cmd.index("--output-dir-prefix") + 1]) / cmd[cmd.index("--output-dir-name") + 1]
+        run.mkdir(parents=True, exist_ok=True)
+        (run / f"{run.name}.ply").write_bytes(b"ply")
+        # the 500-step rung claims to have stopped early
+        (run / "run.json").write_text(json.dumps({"final_step": 499 if n == 500 else n}))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(ct.subprocess, "run", fake)
+    rows = ct.collect("spirula-ladder", Path("data/lego"), "/tmp/ns", 1000, 0,
+                      tmp_path / "sp", 800)
+    frames = [r for r in rows if "ply" in r]
+    want = [n for n in ct.ladder_rungs("spirula-ladder", 1000) if n != 500]
+    assert [r["iters"] for r in frames] == want
+    for cmd in calls:
+        n = int(cmd[cmd.index("--num-iterations") + 1])
+        base = run_spirula.train_cmd("/tmp/ns", n, "synthetic", tmp_path / "sp", f"tl_{n:06d}")
+        assert cmd == base
+
+
+def test_gif_says_every_frame_is_a_finished_run():
+    from bench.compare import render_timelapse_gif as gif
+    assert "every frame is a finished run" in gif.SUBTITLE

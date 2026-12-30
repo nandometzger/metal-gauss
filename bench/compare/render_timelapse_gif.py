@@ -33,6 +33,10 @@ LANES = [("metal-gauss", "metal-gauss"), ("spirula", "spirula-studio"),
          ("lichtfeld", "LichtFeld (dev)"), ("msplat", "msplat"), ("brush", "Brush")]
 COL = {"metal-gauss": (51, 140, 237), "spirula": (231, 102, 36),
        "lichtfeld": (0, 168, 136), "msplat": (210, 142, 5), "brush": (226, 77, 139)}
+# Every lane is a ladder of separate runs (collect_timelapse.py), so a frame is
+# what that trainer gives you if you stop training at the time on the clock.
+SUBTITLE = ("lego  ·  {view}  ·  PSNR/SSIM over 20 held-out views @800px  ·  "
+            "every frame is a finished run of that length")
 BG, PANEL, INK, DIM = (17, 20, 25), (24, 28, 34), (233, 230, 223), (137, 144, 155)
 # Smaller UI inks: the DONE box, its sub-line, and the empty-panel placeholder.
 STAMP_BG, STAMP_SUB, EMPTY, EMPTY_INK = (15, 18, 22), (185, 191, 200), (11, 14, 18), (90, 97, 107)
@@ -156,9 +160,7 @@ def main() -> None:
         clock = f"{t:6.1f}s"
         d.text((W - pad - d.textlength(clock, font=f_clock), 8), clock,
                font=f_clock, fill=INK)
-        d.text((pad + 2, 38), f"lego  ·  {view}  ·  PSNR/SSIM over 20 held-out views "
-               "@800px  ·  msplat and LichtFeld: each frame ends a separate run",
-               font=f_note, fill=DIM)
+        d.text((pad + 2, 38), SUBTITLE.format(view=view), font=f_note, fill=DIM)
 
         for j, ln in enumerate(lanes):
             x = pad + j * (P + pad)

@@ -36,6 +36,43 @@ RESULTS = ROOT / "bench" / "results"
 OUT_PLY = Path("/tmp/cmp_out")
 
 
+def metal_gauss_spec(scene: Path, n: int, resolution: int, ply) -> dict:
+    """The benchmark's metal-gauss run: its defaults at n steps, budget left to
+    auto_budget, internal eval skipped, exported to `ply`."""
+    return {"blender": str(scene), "steps": n,
+            "max_resolution": resolution,
+            "eval_every": n * 10,            # skip internal eval
+            "export": str(ply)}
+
+
+def brush_cmd(scene: Path, n: int, resolution: int, ply: Path) -> tuple[list, str]:
+    """The benchmark's Brush run at n steps, and the directory it runs in.
+
+    Brush needs no coordinate-frame flag: its exported ply lands in the same
+    world frame as transforms_test.json, verified by geometry (every splat
+    above alpha 0.1 sits within r < 1.5 of the origin with DC colour
+    [0.74, 0.63, 0.26], which is lego). Its "comment Vertical axis: y" header
+    is a hardcoded string with no z variant in the binary and carries no
+    information.
+
+    Stock defaults, as with msplat. Note they are tuned for its own 30000-step
+    default: at 1000 steps growth has barely fired and it exports ~10.5k
+    splats that are mostly a near-transparent veil, scoring below a constant
+    image. That is a real property of running it short, not a harness fault,
+    and it is reported rather than tuned away.
+
+    --export-name expands {iter}, so the file lands as <stem>_<n>.ply and the
+    caller renames it to `ply`.
+    """
+    return ([brush_bin(), str(scene), "--total-steps", str(n),
+             "--max-resolution", str(resolution),
+             "--sh-degree", "3",
+             "--export-every", str(n),
+             "--export-path", str(ply.parent),
+             "--export-name", ply.name.replace(".ply", "_{iter}.ply")],
+            str(ply.parent))
+
+
 def export_tag(scene_name: str, impl: str, iters: int, *, msplat_stock: bool,
                bud: int = 0, sweeping_budgets: bool = False) -> str:
     """Filename stem for one run's .ply.
@@ -116,10 +153,7 @@ def main():
                              bud=bud, sweeping_budgets=bool(a.budgets)) + a.tag
             ply = OUTP / f"pareto_{tag}.ply"
             if impl == "metal-gauss":
-                spec = {"blender": str(scene), "steps": n,
-                        "max_resolution": a.resolution,
-                        "eval_every": n * 10,            # skip internal eval
-                        "export": str(ply)}
+                spec = metal_gauss_spec(scene, n, a.resolution, ply)
                 # bud=0 means "let the trainer choose" -- passing --budget at
                 # all defeats auto_budget(), which is the thing under test.
                 if bud:
@@ -155,26 +189,7 @@ def main():
                      "rows": rows}, indent=2, default=str))
                 continue
             elif impl == "brush":
-                # Brush needs no coordinate-frame flag: its exported ply lands
-                # in the same world frame as transforms_test.json, verified by
-                # geometry (every splat above alpha 0.1 sits within r < 1.5 of
-                # the origin with DC colour [0.74, 0.63, 0.26], which is lego).
-                # Its "comment Vertical axis: y" header is a hardcoded string
-                # with no z variant in the binary and carries no information.
-                #
-                # Stock defaults, as with msplat. Note they are tuned for its
-                # own 30000-step default: at 1000 steps growth has barely
-                # fired and it exports ~10.5k splats that are mostly a
-                # near-transparent veil, scoring below a constant image. That
-                # is a real property of running it short, not a harness fault,
-                # and it is reported rather than tuned away.
-                cmd = [brush_bin(), str(scene), "--total-steps", str(n),
-                       "--max-resolution", str(a.resolution),
-                       "--sh-degree", "3",
-                       "--export-every", str(n),
-                       "--export-path", str(ply.parent),
-                       "--export-name", ply.name.replace(".ply", "_{iter}.ply")]
-                cwd = str(ply.parent)
+                cmd, cwd = brush_cmd(scene, n, a.resolution, ply)
             elif impl == "msplat":
                 # --keep-crs is REQUIRED for cross-implementation scoring.
                 # Without it msplat applies Nerfstudio's scene transform

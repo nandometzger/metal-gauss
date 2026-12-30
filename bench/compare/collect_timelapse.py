@@ -10,11 +10,14 @@ Two decisions worth stating.
 **Wall-clock, not iteration.** Animating by step would show three methods
 finishing together and hide the entire point. The x axis is elapsed seconds.
 
-**Timing comes from file mtime, not from interpolating the step count.** None
-of the three trainers timestamps its checkpoints, and per-step cost is not
-constant -- msplat's ADC prunes 100k splats to 19k partway through, after which
-its steps get markedly cheaper. Interpolating would place its frames wrongly
-and either flatter or penalise it depending on the direction.
+**Every frame is a finished run.** Each lane is a ladder of separate runs at
+rising step counts, each the trainer's benchmark configuration, each timed from
+launch to exit. A frame is what that trainer gives you if you stop at that
+time, the measurement the equal-time chart makes. (Mid-run checkpoints of one
+long run are a different measurement, and an uneven one: see STEPS.)
+
+With --steps, the old single-run mode remains: one run per lane, its
+checkpoints timed by file mtime, since per-step cost is not constant.
 
 Runs are strictly sequential. The output is a wall-clock claim, so a contended
 GPU would invalidate all of it.
@@ -32,9 +35,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from bench.provenance import env as _env  # noqa: E402
-from bench.runner import require_gpu_exclusive  # noqa: E402
+from bench.runner import RunDiverged, RunFailed, require_gpu_exclusive  # noqa: E402
+from bench.runner import run as run_trainer  # noqa: E402
 
-from bench.compare import run_lichtfeld, run_spirula  # noqa: E402
+from bench.compare import pareto, run_lichtfeld, run_spirula  # noqa: E402
 from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
 
 # EQUAL WALL-CLOCK, not equal iterations. Pinning every lane to the same step
@@ -52,15 +56,27 @@ from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
 # is harmless: the animation plots real elapsed time, so a lane that finishes
 # at 370s or 410s simply stamps DONE there.
 #
-# metal-gauss is NOT extrapolated: it runs 15000 steps, its largest benchmark
-# row, and stamps DONE early. Past 15000 steps auto_budget ramps to 500k splats
-# and the default resolution schedule (steps // 3) stretches, so a longer run is
-# a configuration no benchmark row measured. 28000 steps was tried: 500k
-# splats, quarter resolution until step 9333, 947s, and 26 dB at 390s.
+# metal-gauss is NOT extrapolated: it runs to 15000 steps, its largest
+# benchmark row, and stamps DONE early. Past 15000 steps auto_budget ramps to
+# 500k splats and the default resolution schedule (steps // 3) stretches, so a
+# longer run is a configuration no benchmark row measured. 28000 steps was
+# tried: 500k splats, quarter resolution until step 9333, 947s, and 26 dB at 390s.
+#
+# EVERY lane is a ladder of finished runs. A frame is what you would have if
+# you stopped training at that moment, which is what the equal-time chart
+# measures. Mid-run checkpoints of one long run measure something else, and
+# not evenly: metal-gauss's coarse-to-fine schedule left its 15000-step run at
+# 21-27 dB for its first 100 s, while its finished 4000-step run has 32.6 dB at
+# 46 s. msplat and LichtFeld were ladders already, because neither can keep its
+# intermediate states, so the lanes also mixed two measurements.
 WALL_BUDGET_S = 390
-STEPS = {"metal-gauss": 15000, "msplat-ladder": 20000, "brush": 10000,
-         "spirula": 7000, "lichtfeld-ladder": 2000}
-DEFAULT_IMPLS = ["metal-gauss", "spirula", "lichtfeld-ladder", "msplat-ladder", "brush"]
+STEPS = {"metal-gauss-ladder": 15000, "spirula-ladder": 7000, "lichtfeld-ladder": 2000,
+         "msplat-ladder": 20000, "brush-ladder": 10000}
+DEFAULT_IMPLS = ["metal-gauss-ladder", "spirula-ladder", "lichtfeld-ladder",
+                 "msplat-ladder", "brush-ladder"]
+# The trainer each ladder runs, as rows and frames name it.
+LADDER_TRAINER = {"metal-gauss-ladder": "metal-gauss", "spirula-ladder": "spirula",
+                  "brush-ladder": "brush"}
 # LichtFeld's cost rises steeply until it reaches its 5M-splat cap near 1000
 # steps (500 -> 40s, 1000 -> 158s), so the rungs are dense there.
 LICHTFELD_RUNGS = [100, 250, 500, 750, 1000, 1250, 1500, 1750, 2000]
@@ -70,6 +86,18 @@ def ladder_rungs(impl: str, steps: int) -> list[int]:
     """The step counts of a ladder lane's separate runs, rising to `steps`."""
     if impl == "lichtfeld-ladder":
         rungs = LICHTFELD_RUNGS
+    elif impl == "metal-gauss-ladder":
+        # The benchmark's step counts plus fill-ins, so the frames are about
+        # evenly spaced in time: 13 runs, ~11 min on lego.
+        rungs = [100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 7000,
+                 10000, 15000]
+    elif impl == "spirula-ladder":
+        # spirula's cost per step rises as it densifies (2000 -> 61s,
+        # 7000 -> 398s), so the top end is dense: 11 runs, ~23 min.
+        rungs = [100, 250, 500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 7000]
+    elif impl == "brush-ladder":
+        # 11 runs, ~30 min: Brush is the slowest per step at these lengths.
+        rungs = [250, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8500, 10000]
     elif impl == "msplat-ladder":
         # Rungs must cover the WALL-CLOCK span evenly, not the iteration span.
         # The original hardcoded list stopped at 6000 and jumped to `steps`;
@@ -153,6 +181,58 @@ def collect_lichtfeld(scene_ns: str, steps: int, outdir: Path) -> list[dict]:
     return rows
 
 
+def run_rung(trainer: str, n: int, scene: Path, scene_ns: str, outdir: Path,
+             res: int) -> Path | None:
+    """One finished run of `trainer` at n steps, exactly as its benchmark row
+    ran it. Its exported ply, or None if it failed or stopped short."""
+    if trainer == "metal-gauss":
+        ply = outdir / f"mg_{n:06d}.ply"
+        try:
+            run_trainer(pareto.metal_gauss_spec(scene, n, res, ply))
+        except (RunFailed, RunDiverged) as e:
+            print(f"  metal-gauss {n:>6}: FAILED {str(e)[:90]}", flush=True)
+            return None
+        return ply if ply.exists() else None
+    if trainer == "brush":
+        ply = outdir / f"br_{n:06d}.ply"
+        cmd, cwd = pareto.brush_cmd(scene, n, res, ply)
+        p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, cwd=cwd)
+        if not ply.exists():     # --export-name expands {iter}; adopt what it wrote
+            cand = sorted(ply.parent.glob(ply.name.replace(".ply", "_*.ply")))
+            if cand:
+                cand[-1].rename(ply)
+        return ply if p.returncode == 0 and ply.exists() else None
+    if trainer == "spirula":
+        name = f"tl_{n:06d}"
+        shutil.rmtree(outdir / name, ignore_errors=True)
+        p = subprocess.run(run_spirula.train_cmd(scene_ns, n, "synthetic", outdir, name),
+                           capture_output=True, text=True, cwd="/tmp")
+        found = run_spirula.find_output(outdir / name)
+        # kept only if spirula says it reached the step count it was asked for
+        if p.returncode != 0 or found is None or found[1] != n:
+            return None
+        return found[0]
+    raise ValueError(f"no rung runner for {trainer}")
+
+
+def collect_ladder(impl: str, scene: Path, scene_ns: str, steps: int, outdir: Path,
+                   res: int) -> list[dict]:
+    """A lane of separate finished runs, each timed from launch to exit."""
+    trainer, rows = LADDER_TRAINER[impl], []
+    for n in ladder_rungs(impl, steps):
+        t0 = time.perf_counter()
+        ply = run_rung(trainer, n, scene, scene_ns, outdir, res)
+        wall = time.perf_counter() - t0
+        if ply is None:
+            print(f"  {trainer} {n:>6}: dropped (failed or stopped short)", flush=True)
+            continue
+        rows.append({"impl": trainer, "ply": str(ply), "t": round(wall, 2), "iters": n})
+        print(f"  {trainer} {n:>6} iters  {wall:6.1f}s", flush=True)
+    if rows:
+        rows.append({"impl": trainer, "done_at": rows[-1]["t"]})
+    return rows
+
+
 def portable(obj):
     """obj with this machine's home directory written as ~, as committed results say it."""
     home = str(Path.home())
@@ -173,6 +253,9 @@ def collect(impl: str, scene: Path, scene_ns: str, steps: int, every: int,
 
     if impl == "lichtfeld-ladder":
         return collect_lichtfeld(scene_ns, steps, outdir)
+
+    if impl in LADDER_TRAINER:
+        return collect_ladder(impl, scene, scene_ns, steps, outdir, res)
 
     if impl == "msplat-ladder":
         # msplat's --save-every OVERWRITES --output rather than writing

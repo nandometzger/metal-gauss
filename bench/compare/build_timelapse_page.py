@@ -34,35 +34,21 @@ OUT_STANDALONE = ROOT / "bench" / "results" / "timelapse_standalone.html"
 # about the result. LichtFeld is a dev-branch build and says so.
 LANES = [
     ("metal-gauss", "metal-gauss",
-     f"this repo -- Metal kernels, MCMC, current defaults -- {STEPS['metal-gauss']:,} it"),
+     f"this repo -- Metal kernels, MCMC, current defaults -- "
+     f"runs up to {STEPS['metal-gauss-ladder']:,} it"),
     ("spirula", "spirula-studio",
-     f"Vulkan/MoltenVK, synthetic preset, white background -- {STEPS['spirula']:,} it"),
+     f"Vulkan/MoltenVK, synthetic preset, white background -- "
+     f"runs up to {STEPS['spirula-ladder']:,} it"),
     ("lichtfeld", "LichtFeld Studio (dev)",
      f"dev branch {competitor_versions().get('lichtfeld', {}).get('commit', '?')[:7]}, "
-     f"Metal, stock MRNF, white background, photo corrections off -- one run per frame, "
-     f"up to {STEPS['lichtfeld-ladder']:,} it"),
+     f"Metal, stock MRNF, white background, photo corrections off -- "
+     f"runs up to {STEPS['lichtfeld-ladder']:,} it"),
     ("msplat", "msplat",
-     f"Nerfstudio-style ADC, stock defaults -- one run per frame, "
-     f"up to {STEPS['msplat-ladder']:,} it"),
-    ("brush", "Brush", f"WGPU, stock defaults -- {STEPS['brush']:,} it"),
+     f"Nerfstudio-style ADC, stock defaults -- runs up to {STEPS['msplat-ladder']:,} it"),
+    ("brush", "Brush", f"WGPU, stock defaults -- runs up to {STEPS['brush-ladder']:,} it"),
 ]
 THRESHOLDS = [20, 24, 27, 30]
 
-
-def metal_gauss_schedule() -> dict:
-    """The lane's step count and what its default run resolves from it.
-
-    The footnote cites these, so they come from the trainer's own resolver
-    rather than from a recording: the last footnote hard-coded "near 147 s".
-    Only steps matters here; the other arguments do not affect these two values.
-    """
-    from metal_gauss.schedule import resolve_training_schedule
-    steps = STEPS["metal-gauss"]
-    r = resolve_training_schedule(
-        steps=steps, steps_scaler=1.0, budget=None, start_active=50_000,
-        relocate_every=100, eval_every=steps * 10, sh_warmup=1000,
-        resolution_schedule=None, filter_3d_every=0, export_every=0)
-    return {"steps": steps, "res_every": r["resolution_schedule"], "budget": r["budget"]}
 
 
 def main() -> None:
@@ -90,8 +76,8 @@ def main() -> None:
             for t in THRESHOLDS}
 
     payload = {"cfg": cfg, "lanes": lanes, "firsts": firsts,
-               "thresholds": THRESHOLDS, "mg": metal_gauss_schedule(),
-               "wall_budget_s": WALL_BUDGET_S}
+               "thresholds": THRESHOLDS,
+               "mg_steps": STEPS["metal-gauss-ladder"], "wall_budget_s": WALL_BUDGET_S}
     html = TEMPLATE.replace("__DATA__", json.dumps(payload, separators=(",", ":")))
     # Two outputs, because they have different hosts. The Artifact tool wraps
     # the body it is given in its own <head>, so OUT must NOT carry a doctype;
@@ -420,27 +406,21 @@ ft.innerHTML = `<caption>Wall-clock to first reach a quality level</caption>
   }).join("");
 
 document.getElementById("foot").innerHTML =
-  `Every lane trains on the official train split and is scored by one evaluator on the
+  `Every frame is a finished run: a separate run that ended at that step count, timed
+   from launch to exit. Each lane therefore shows what that trainer gives you if you stop
+   training at the time on the clock, the same measurement as the equal-time chart, and
+   no lane is shown mid-run while another is shown finished.
+   <br><br>
+   Every run trains on the official train split and is scored by one evaluator on the
    same ${D.cfg.metric_views} held-out views at ${D.cfg.metric_res}&nbsp;px, so neither the
    holdout nor the metric differs between lanes. Each trainer runs as its benchmark rows
    do: stock settings, except spirula's synthetic preset and a white background for
    spirula and LichtFeld, which is what the images were composited onto.
-   Lanes get about ${D.wall_budget_s}&nbsp;s each, except metal-gauss, which runs
-   ${D.mg.steps.toLocaleString()} steps, its largest benchmark row, and stops when that is
-   done. The DONE stamp carries each run's final quality: crossing the line early is not
-   the same as winning.
-   msplat overwrites its checkpoint and a LichtFeld project is gigabytes, so each frame of
-   those two lanes is a separate run that ended there with its schedule finished. That
-   flatters them against the other lanes' mid-run checkpoints, never the reverse.
+   Lanes get about ${D.wall_budget_s}&nbsp;s each, except metal-gauss, whose runs stop at
+   ${D.mg_steps.toLocaleString()} steps, its largest benchmark row. The DONE stamp carries
+   each lane's final quality: crossing the line early is not the same as winning.
    Runs were strictly sequential on one GPU; a contended run would invalidate every
-   number on this page.
-   <br><br>
-   The steps in metal-gauss's curve are its coarse-to-fine schedule
-   (<code>--num-downscales 2</code>): quarter resolution until step
-   ${D.mg.res_every.toLocaleString()}, half until ${(2 * D.mg.res_every).toLocaleString()},
-   then full. Each change lets the ${D.cfg.metric_res}&nbsp;px evaluation see detail that
-   was not trained before, while the splat count (capped at ${D.mg.budget.toLocaleString()})
-   barely moves.`;
+   number on this page.`;
 
 /* ---------- legends: the traces are far from the coloured lane headers, so
    each chart names its own lines rather than relying on that association ---- */
