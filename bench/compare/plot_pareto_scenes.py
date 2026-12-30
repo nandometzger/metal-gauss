@@ -60,10 +60,6 @@ class Series(NamedTuple):
 
 SERIES = [
     Series("metal-gauss", "metal-gauss", "sweep8_sb", "metal-gauss", "#257DE0", "#338CED", False),
-    # The same trainer at its defaults before #76, from the speed table: what
-    # the new defaults bought, on the same scenes and machine.
-    Series("metal-gauss (old defaults)", "metal-gauss, old defaults", "sweep8_v2",
-           "metal-gauss", "#257DE0", "#338CED", True),
     Series("spirula-studio", "spirula", "sweep8_v2", "spirula", "#F47230", "#E76624", False),
     Series("LichtFeld Studio (dev)", "LichtFeld (dev)", "sweep8_lf", "lichtfeld",
            "#00B894", "#00A888", False),
@@ -71,8 +67,8 @@ SERIES = [
     Series("msplat (scaled)", "msplat", "sweep8_v2", "msplat-scaled", "#F2A600", "#D28E05", True),
     Series("Brush", "Brush", "sweep8_v2", "brush", "#EE7FAC", "#E24D8B", False),
 ]
-W, H = 860, 470
-L, R, T, B = 62, 190, 30, 52
+W, H = 840, 470
+L, R, T, B = 62, 170, 30, 52
 
 
 def main(argv=None) -> None:

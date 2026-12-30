@@ -185,8 +185,6 @@ FRONT = [("metal-gauss", [("sweep8_sb", "metal-gauss")]),
          ("LichtFeld (dev)", [("sweep8_lf", "lichtfeld")]),
          ("msplat", [("sweep8_v2", "msplat-stock"), ("sweep8_v2", "msplat-scaled")]),
          ("Brush", [("sweep8_v2", "brush")])]
-# metal-gauss before #76, for "how much faster than before".
-PREVIOUS = ("metal-gauss, old defaults", [("sweep8_v2", "metal-gauss")])
 
 
 def _ok_rows(root: Path, scene: str, impl: str) -> list:
@@ -324,9 +322,8 @@ def table_headline() -> str:
 
     src = dict(FRONT)
     lines.append(f"- **The same quality sooner:** it reaches each quality level in the speed "
-                 f"table {ratios(src['spirula'])} sooner than spirula-studio, "
-                 f"{ratios(src['LichtFeld (dev)'])} sooner than LichtFeld Studio's dev build, "
-                 f"and {ratios(PREVIOUS[1])} sooner than its own previous defaults.")
+                 f"table {ratios(src['spirula'])} sooner than spirula-studio and "
+                 f"{ratios(src['LichtFeld (dev)'])} sooner than LichtFeld Studio's dev build.")
     return "\n".join(lines)
 
 
@@ -392,9 +389,9 @@ def _fmt_t(t: float) -> str:
 
 def table_speed() -> str:
     """How long each trainer takes to reach a quality level: the budget table
-    read the other way, and the same comparison against metal-gauss's
-    previous defaults."""
-    cols = [FRONT[0], PREVIOUS] + FRONT[1:]
+    read the other way. metal-gauss's previous defaults are compared in
+    docs/BENCHMARKS.md (short-budget defaults), not here."""
+    cols = FRONT
     fronts = [mean_front(src) for _, src in cols]
     out = ["| to reach | " + " | ".join(c for c, _ in cols) + " |",
            "|---|" + "---:|" * len(cols)]
@@ -418,9 +415,7 @@ def table_speed() -> str:
                 "below: between two measured runs, interpolated on a log-time axis. In "
                 "brackets, how many times as long as metal-gauss takes. Em dash: no run "
                 "measured reaches it (metal-gauss's longest, 15,000 steps, reaches "
-                f"{fronts[0][-1][1]:.1f} dB). Old defaults: metal-gauss before the learning-rate "
-                "change of 29 December, "
-                "measured 27–28 December, same machine and scenes.*"]
+                f"{fronts[0][-1][1]:.1f} dB).*"]
     return "\n".join(out)
 
 

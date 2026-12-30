@@ -12,19 +12,12 @@ from bench.compare import plot_pareto_scenes as fig  # noqa: E402
 
 
 def test_the_figure_reads_what_the_tables_read():
-    """Every column of the budget table, plus metal-gauss's December defaults
-    from the speed table: the figure is also the equal-time chart."""
+    """Every column of the budget table and nothing else: metal-gauss only at
+    its current defaults."""
     drawn = {}
     for s in fig.SERIES:
         drawn.setdefault(s.column, []).append((s.sweep, s.impl))
-    assert drawn == {c: src for c, src in rt.FRONT + [rt.PREVIOUS]}
-
-
-def test_the_previous_defaults_are_drawn_dashed_in_metal_gauss_blue():
-    mg = next(s for s in fig.SERIES if s.column == "metal-gauss")
-    dec = next(s for s in fig.SERIES if s.column == rt.PREVIOUS[0])
-    assert dec.dashed and not mg.dashed
-    assert (dec.light, dec.dark) == (mg.light, mg.dark)
+    assert drawn == {c: src for c, src in rt.FRONT}
 
 
 def test_lichtfeld_is_labelled_a_dev_build():
@@ -33,7 +26,7 @@ def test_lichtfeld_is_labelled_a_dev_build():
 
 def test_each_trainer_keeps_its_timelapse_colour():
     from bench.compare import render_timelapse_gif as gif
-    key = {"metal-gauss": "metal-gauss", rt.PREVIOUS[0]: "metal-gauss", "spirula": "spirula",
+    key = {"metal-gauss": "metal-gauss", "spirula": "spirula",
            "LichtFeld (dev)": "lichtfeld", "msplat": "msplat", "Brush": "brush"}
     for s in fig.SERIES:
         r, g, b = gif.COL[key[s.column]]

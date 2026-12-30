@@ -23,7 +23,7 @@ Against the four other trainers that run on Apple Silicon, on the 8 NeRF-synthet
 
 <!-- BEGIN:headline -->
 - **Best quality at every budget from 30 s to 6 min**, and level with spirula-studio at 15 min (33.1 against 33.0 dB, inside run-to-run noise). Given 30 min, spirula-studio is ahead: 33.5 dB against 33.1.
-- **The same quality sooner:** it reaches each quality level in the speed table 1.8–2.3× sooner than spirula-studio, 14.2–15.5× sooner than LichtFeld Studio's dev build, and 2.9–3.6× sooner than its own previous defaults.
+- **The same quality sooner:** it reaches each quality level in the speed table 1.8–2.3× sooner than spirula-studio and 14.2–15.5× sooner than LichtFeld Studio's dev build.
 <!-- END:headline -->
 
 ![Five trainers converging side by side on lego](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
@@ -104,34 +104,32 @@ NeRF-synthetic scenes, the same starting point for every trainer, and one evalua
 The same results read the other way: how long each trainer takes to reach a quality level.
 
 <!-- BEGIN:speed -->
-| to reach | metal-gauss | metal-gauss, old defaults | spirula | LichtFeld (dev) | msplat | Brush |
-|---|---:|---:|---:|---:|---:|---:|
-| 26 dB | **12 s** | 36 s (2.9×) | 24 s (1.9×) | 3.0 min (14.3×) | — | 7.7 min (36.8×) |
-| 28 dB | **18 s** | 56 s (3.1×) | 38 s (2.1×) | 4.7 min (15.5×) | — | — |
-| 30 dB | **34 s** | 1.7 min (3.0×) | 60 s (1.8×) | 8.0 min (14.2×) | — | — |
-| 31 dB | **45 s** | 2.7 min (3.6×) | 1.6 min (2.1×) | 11.2 min (15.0×) | — | — |
-| 32 dB | **1.2 min** | — | 2.6 min (2.3×) | — | — | — |
-| 33 dB | **3.3 min** | — | 6.5 min (2.0×) | — | — | — |
+| to reach | metal-gauss | spirula | LichtFeld (dev) | msplat | Brush |
+|---|---:|---:|---:|---:|---:|
+| 26 dB | **12 s** | 24 s (1.9×) | 3.0 min (14.3×) | — | 7.7 min (36.8×) |
+| 28 dB | **18 s** | 38 s (2.1×) | 4.7 min (15.5×) | — | — |
+| 30 dB | **34 s** | 60 s (1.8×) | 8.0 min (14.2×) | — | — |
+| 31 dB | **45 s** | 1.6 min (2.1×) | 11.2 min (15.0×) | — | — |
+| 32 dB | **1.2 min** | 2.6 min (2.3×) | — | — | — |
+| 33 dB | **3.3 min** | 6.5 min (2.0×) | — | — | — |
 
-*Time to reach each 8-scene-mean PSNR, read off the lines in the figure below: between two measured runs, interpolated on a log-time axis. In brackets, how many times as long as metal-gauss takes. Em dash: no run measured reaches it (metal-gauss's longest, 15,000 steps, reaches 33.1 dB). Old defaults: metal-gauss before the learning-rate change of 29 December, measured 27–28 December, same machine and scenes.*
+*Time to reach each 8-scene-mean PSNR, read off the lines in the figure below: between two measured runs, interpolated on a log-time axis. In brackets, how many times as long as metal-gauss takes. Em dash: no run measured reaches it (metal-gauss's longest, 15,000 steps, reaches 33.1 dB).*
 <!-- END:speed -->
 
 ![PSNR against wall-clock, 8-scene mean](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/bench/results/pareto_8scene.svg)
 
-*Lines trace the best result reachable within each budget; the dashed blue line is metal-gauss at
-its previous defaults. Hollow dots were measured but beaten by a cheaper run of the same trainer.
-Whiskers are ±1 s.e.m. across the 8 scenes.*
+*Lines trace the best result reachable within each budget. Hollow dots were measured but beaten by
+a cheaper run of the same trainer. Whiskers are ±1 s.e.m. across the 8 scenes.*
 
 Good to know before reading too much into it:
 
 - One machine, a fanless Apple M5 MacBook Air with 24 GB, with nothing else running. The same
   2,000-step run took 57–68 s on an idle machine and 74–96 s with a browser open.
-- Measured on 27–29 December 2026: metal-gauss d3c3daf (2432bb2 for the previous defaults),
-  spirula-studio d147dab, LichtFeld Studio's dev branch at cdcaa3479, msplat 1.1.4 and Brush
-  v0.3.0.
-- Until this update the table had spirula-studio ahead at every budget. That was against
-  metal-gauss's previous defaults; two learning rates changed since, chosen on the validation
-  split ([details](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#short-budget-defaults-2026-12-29)).
+- Measured on 27–29 December 2026: metal-gauss d3c3daf, spirula-studio d147dab, LichtFeld
+  Studio's dev branch at cdcaa3479, msplat 1.1.4 and Brush v0.3.0.
+- Until 30 December this table had spirula-studio ahead at every budget. Two of metal-gauss's
+  learning rates have changed since, chosen on the validation split
+  ([details](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#short-budget-defaults-2026-12-29)).
   Versions before that had metal-gauss ahead for a wrong reason: our harness trained spirula on a
   black background against images composited over white, which cost it 3–14 dB per scene
   ([details](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#spirula-studio)).

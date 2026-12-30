@@ -59,20 +59,21 @@ def test_time_to_reach_interpolates_on_a_log_time_axis():
     assert rt.time_to_reach(front, 15.0) == (10.0, False)
 
 
-def test_the_speed_table_compares_with_the_old_defaults_too():
-    t = rt.table_speed()
-    head = t.splitlines()[0]
-    for col in ("metal-gauss", "old defaults", "spirula", "LichtFeld (dev)"):
-        assert col in head
+def test_the_readme_shows_only_the_current_defaults():
+    """The previous defaults are documented in docs/BENCHMARKS.md, not here."""
+    head = rt.table_speed().splitlines()[0]
+    assert head == "| to reach | " + " | ".join(c for c, _ in rt.FRONT) + " |"
+    assert "defaults" not in rt.table_headline() + rt.table_speed()
+    assert not hasattr(rt, "PREVIOUS")
 
 
 def test_the_headline_is_computed_from_the_tables_it_summarises():
     """Its numbers are the speed table's ratio ranges and the budget table's
     winners, so it cannot drift from them."""
     h = rt.table_headline()
-    fronts = {c: rt.mean_front(s) for c, s in rt.FRONT + [rt.PREVIOUS]}
+    fronts = {c: rt.mean_front(s) for c, s in rt.FRONT}
     mg = fronts["metal-gauss"]
-    for col in ("spirula", "LichtFeld (dev)", "metal-gauss, old defaults"):
+    for col in ("spirula", "LichtFeld (dev)"):
         r = [rt.time_to_reach(fronts[col], q)[0] / rt.time_to_reach(mg, q)[0]
              for q in rt.SPEED_LEVELS
              if rt.time_to_reach(fronts[col], q)[0] and rt.time_to_reach(mg, q)[0]]
