@@ -147,16 +147,17 @@ kernel void ssim_stack_blur_h(device const float* x    [[buffer(0)]],
     out[(12u + c) * N + o] = sxy;
 }
 
-// Generic 15-channel separable blur. dir=0 horizontal, dir=1 vertical.
-// Self-adjoint, so the backward reuses it unchanged.
+// Generic separable blur over C planes (15 unless hwd.w says otherwise).
+// dir=0 horizontal, dir=1 vertical. Self-adjoint, so the backward reuses it.
 kernel void ssim_blur15(device const float* src  [[buffer(0)]],
                         device const float* wgt  [[buffer(1)]],
                         device float*       dst  [[buffer(2)]],
-                        constant uint4&     hwd  [[buffer(3)]],  // W,H,dir,unused
+                        constant uint4&     hwd  [[buffer(3)]],  // W,H,dir,planes
                         uint3 gid [[thread_position_in_grid]])
 {
     const uint W = hwd.x, H = hwd.y, dir = hwd.z;
-    if (gid.x >= W || gid.y >= H || gid.z >= 15u) return;
+    const uint planes = hwd.w ? hwd.w : 15u;
+    if (gid.x >= W || gid.y >= H || gid.z >= planes) return;
     const uint N = W * H, base = gid.z * N;
 
     float s = 0;
@@ -185,4 +186,83 @@ kernel void ssim_chain_backward(device const float* x       [[buffer(0)]],
     d_x[o * 3u + c] = d_stack[(0u + c) * N + o]
                     + 2.0f * xv * d_stack[(6u + c) * N + o]
                     + yv * d_stack[(12u + c) * N + o];
+}
+
+// ---------------------------------------------------------------------------
+// The photometric loss L = (1 - lam) mean|x - y| + lam (1 - mean SSIM(x, y)),
+// with its gradient computed in the forward pass (SprintGS, arXiv 2611.33796,
+// F-D). A mean's upstream gradient is a known constant, so nothing has to wait
+// for the backward: the tail emits dL/d(blurred) at once, and only the
+// 9 planes x reaches through (mx, exx, exy) -- the ground truth's my and eyy
+// need no gradient, and blurring them back was 6 of 15 planes of the
+// backward's two blur passes.
+//
+// Compact gradient layout g9: planes 0-2 d mx, 3-5 d exx, 6-8 d exy.
+
+// blurred (15 planes) -> S (3 planes) and g9 = scale * dS/d(blurred), scale
+// being dL/dS = -lam / (3 H W).
+kernel void ssim_tail_fused(device const float* b     [[buffer(0)]],
+                            device float*       s_out [[buffer(1)]],
+                            device float*       g9    [[buffer(2)]],
+                            constant float&     scale [[buffer(3)]],
+                            constant uint2&     dim   [[buffer(4)]],
+                            uint gid [[thread_position_in_grid]])
+{
+    const uint npix = dim.x, N = dim.y;
+    if (gid >= 3u * npix) return;
+    const uint c = gid / npix;
+    const uint i = gid - c * npix;
+
+    const float MX  = b[(0u + c) * N + i];
+    const float MY  = b[(3u + c) * N + i];
+    const float EXX = b[(6u + c) * N + i];
+    const float EYY = b[(9u + c) * N + i];
+    const float EXY = b[(12u + c) * N + i];
+
+    const float sxx = EXX - MX * MX;
+    const float syy = EYY - MY * MY;
+    const float sxy = EXY - MX * MY;
+
+    const float A = 2.0f * MX * MY + SSIM_C1;
+    const float B = 2.0f * sxy + SSIM_C2;
+    const float C = MX * MX + MY * MY + SSIM_C1;
+    const float D = sxx + syy + SSIM_C2;
+
+    const float invCD = 1.0f / (C * D);
+    const float S = A * B * invCD;
+    s_out[c * N + i] = S;
+
+    const float dA = B * invCD, dB = A * invCD, dC = -S / C, dD = -S / D;
+    g9[(0u + c) * N + i] = scale * (2.0f * MY * (dA - dB) + 2.0f * MX * (dC - dD));
+    g9[(3u + c) * N + i] = scale * dD;
+    g9[(6u + c) * N + i] = scale * (2.0f * dB);
+}
+
+// The adjoint of the stack construction for x, plus the L1 term:
+//   dL/dx = g9[mx] + 2x g9[exx] + y g9[exy] + l1_scale sign(x - y)
+// and the per-element loss (1 - lam)|x - y| + lam (1 - S), whose mean is L.
+// sign(0) = 0, as torch's abs backward.
+struct LossConsts { float l1_scale, lam; };
+
+kernel void ssim_chain_fused(device const float* x     [[buffer(0)]],
+                             device const float* y     [[buffer(1)]],
+                             device const float* g9    [[buffer(2)]],
+                             device const float* s_map [[buffer(3)]],
+                             device float*       d_x   [[buffer(4)]],
+                             device float*       lp    [[buffer(5)]],
+                             constant LossConsts& K    [[buffer(6)]],
+                             constant uint2&     hw    [[buffer(7)]],
+                             uint3 gid [[thread_position_in_grid]])
+{
+    const uint W = hw.x, H = hw.y;
+    if (gid.x >= W || gid.y >= H || gid.z >= 3u) return;
+    const uint c = gid.z, N = W * H, o = gid.y * W + gid.x;
+    const float xv = x[o * 3u + c], yv = y[o * 3u + c];
+    const float r = xv - yv;
+    const float sg = r > 0.0f ? 1.0f : (r < 0.0f ? -1.0f : 0.0f);
+    d_x[o * 3u + c] = g9[(0u + c) * N + o]
+                    + 2.0f * xv * g9[(3u + c) * N + o]
+                    + yv * g9[(6u + c) * N + o]
+                    + K.l1_scale * sg;
+    lp[o * 3u + c] = (1.0f - K.lam) * fabs(r) + K.lam * (1.0f - s_map[c * N + o]);
 }

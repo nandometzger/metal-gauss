@@ -12,6 +12,8 @@ a commit message, because this is the number a user silently inherits.
 """
 from __future__ import annotations
 
+import functools
+
 import math
 
 
@@ -124,10 +126,28 @@ def remaining_s(step: int, *, steps: int, recent_step_s: float, eval_every: int,
     now = step_cost(step, steps=steps, **schedule)
     if now <= 0.0:
         return None
-    work = sum(step_cost(s, steps=steps, **schedule) for s in range(step + 1, steps + 1))
-    evals = len({s for s in range(step + 1, steps + 1)
-                 if (eval_every > 0 and s % eval_every == 0) or s == steps})
+    if step >= steps:
+        return 0.0
+    # The trainer asks every step. Summing the steps left each time made a
+    # 15,000-step run spend ~51 s of CPU on its progress line, on the thread
+    # that feeds the GPU; the cumulative work is tabulated once per run instead.
+    cum = _cumulative_cost(steps, **schedule)
+    work = cum[steps] - cum[max(step, 0)]
+    if eval_every > 0:
+        evals = steps // eval_every - max(step, 0) // eval_every + (steps % eval_every != 0)
+    else:
+        evals = 1
     return recent_step_s * work / now + evals * eval_s
+
+
+@functools.lru_cache(maxsize=4)
+def _cumulative_cost(steps: int, **schedule) -> tuple:
+    """cum[s] = the summed step_cost of steps 1..s, for s in 0..steps."""
+    out, acc = [0.0], 0.0
+    for s in range(1, steps + 1):
+        acc += step_cost(s, steps=steps, **schedule)
+        out.append(acc)
+    return tuple(out)
 
 
 def format_duration(seconds: float) -> str:
@@ -226,3 +246,30 @@ def auto_budget(steps: int) -> int:
     if steps <= 15_000:
         return 100_000
     return min(500_000, 100_000 + (steps - 15_000) * 40)
+
+
+# ---------------------------------------------------------------- tile culling
+
+# The rasteriser composites a splat at a pixel only where alpha >= 1/255, and
+# binning is exact at that level: a coarser threshold drops (splat, tile) pairs
+# whose contribution is faint but not zero.
+EXACT_CULL_TAU = 1.0 / 255.0
+
+
+def cull_tau(step: int, steps: int, tau: float | None) -> float | None:
+    """The binning threshold at `step`, or None for exact binning.
+
+    SprintGS (arXiv 2611.33796, F-A): bin at alpha >= tau for most of the run,
+    fall log-smoothly to 1/255 between 80% and 90% of the steps, and bin
+    exactly for the last 10%, so the model a run ends on is trained, and then
+    scored, on its exact footprint. A tau at or below 1/255 is exact throughout.
+    """
+    if not tau or tau <= EXACT_CULL_TAU:
+        return None
+    f = step / max(steps, 1)
+    if f >= 0.9:
+        return None
+    if f <= 0.8:
+        return float(tau)
+    w = (f - 0.8) / 0.1
+    return math.exp((1.0 - w) * math.log(tau) + w * math.log(EXACT_CULL_TAU))

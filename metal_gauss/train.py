@@ -30,6 +30,7 @@ from metal_gauss.dataset import Scene, downscaled, load_scene
 from metal_gauss.io import splat_count
 from metal_gauss.schedule import (auto_budget, format_duration,  # noqa: F401
                                   remaining_s, resolve_training_schedule)
+from metal_gauss.schedule import cull_tau as cull_tau_at
 from metal_gauss.appearance import AppearanceModel
 from metal_gauss.mcmc import add_noise, grow, relocate
 from metal_gauss.mipfilter import apply_3d_filter, compute_3d_filter
@@ -110,6 +111,41 @@ class _SSIMFused(torch.autograd.Function):
 
 
 # ---------------------------------------------------------------- init
+
+def photometric_loss(a: torch.Tensor, b: torch.Tensor, kernel: torch.Tensor,
+                     lam: float = 0.2) -> torch.Tensor:
+    """(1 - lam) mean|a - b| + lam (1 - SSIM(a, b)), the training loss.
+
+    The same value and gradient as writing it out with ssim() above, in five
+    Metal dispatches and one reduction: the gradient is computed in the
+    forward pass, because a mean's upstream gradient is known in advance
+    (SprintGS, arXiv 2611.33796, F-D). The backward only scales it.
+    """
+    return _PhotometricLoss.apply(a.contiguous(), b.contiguous(),
+                                  kernel[0, 0, 0].contiguous(), float(lam))
+
+
+class _PhotometricLoss(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, a, b, w, lam):
+        from metal_gauss.metal_backend import _load
+        ext = _load()
+        H, W = a.shape[0], a.shape[1]
+        n = 3 * H * W
+        inter = ext.ssim_stack_blur_h(a, b, w, H, W)
+        blurred = ext.ssim_blur15(inter, w, 1, H, W)
+        s_map, g9 = ext.ssim_tail_fused(blurred, H, W, -lam / n)
+        g9 = ext.ssim_blur_planes(g9, w, 1, H, W, 9)        # vertical adjoint
+        g9 = ext.ssim_blur_planes(g9, w, 0, H, W, 9)        # horizontal adjoint
+        d_a, per_elem = ext.ssim_chain_fused(a, b, g9, s_map, H, W, (1.0 - lam) / n, lam)
+        ctx.save_for_backward(d_a)
+        return per_elem.mean()
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        d_a, = ctx.saved_tensors
+        return d_a * grad_out, None, None, None
+
 
 def scene_extent(scene: Scene) -> float:
     """Radius of the camera cloud -- the scale every position LR is relative to."""
@@ -395,7 +431,7 @@ def splat_batch(p: dict, active: int, sh_deg: int = 3, antialias: bool = False,
 
 def render_view(p: dict, v, active: int, sh_deg: int = 3,
                 background=(0.0, 0.0, 0.0), antialias: bool = False,
-                absgrad_out=None, filter_3d=None):
+                absgrad_out=None, filter_3d=None, cull_tau=None):
     """One rendered view, exactly as training renders it.
 
     v.K and v.viewmat stay on the HOST on purpose: the kernel reads both there,
@@ -407,7 +443,8 @@ def render_view(p: dict, v, active: int, sh_deg: int = 3,
         b.means, b.quats, b.scales, b.opacities, b.sh,
         v.K, v.viewmat, W, H,
         sh_degree=sh_deg, backend="metal", sh_rest=b.sh_rest,
-        background=background, antialias=antialias, absgrad_out=absgrad_out)
+        background=background, antialias=antialias, absgrad_out=absgrad_out,
+        cull_tau=cull_tau)
 
 
 # ---------------------------------------------------------------- checkpoints
@@ -807,13 +844,13 @@ def train(args) -> dict:
         rgb, alpha, info = render_view(p, v, active, sh_deg, bg,
                                        antialias=args.antialias,
                                        absgrad_out=grad_sum if use_absgrad else None,
-                                       filter_3d=filter_3d)
+                                       filter_3d=filter_3d,
+                                       cull_tau=cull_tau_at(step, args.steps, args.cull_tau))
         gt = v.image.to(device).float() / 255.0
         # Correct the RENDER (not the ground truth) so the exported splat stays
         # in the true photometric space and held-out views need no transform.
         rgb_c = appearance(rgb, view_idx) if appearance is not None else rgb
-        l1 = (rgb_c - gt).abs().mean()
-        loss = 0.8 * l1 + 0.2 * (1.0 - ssim(rgb_c, gt, kernel))
+        loss = photometric_loss(rgb_c, gt, kernel)
         if appearance is not None:
             loss = loss + args.appearance_reg * appearance.regulariser()
         # MCMC regularisers: keep opacity and scale mass in check
@@ -881,13 +918,15 @@ def train(args) -> dict:
                     else:
                         w = None
             if densify_now and step < relocate_until:
-                moved = relocate(p, opt=opt, active=active, weights=w)
+                moved = relocate(p, opt=opt, active=active, weights=w,
+                                 sample_position=args.relocate_sample_position)
                 if moved:
                     log.append({"step": step, "relocated": moved})
             if args.grow and densify_now and step <= grow_until:
                 target = int(args.start_active + (args.budget - args.start_active)
                              * min(1.0, step / max(grow_until, 1)))
-                new_active = grow(p, target, active, opt=opt, weights=w)
+                new_active = grow(p, target, active, opt=opt, weights=w,
+                                  sample_position=args.relocate_sample_position)
                 if new_active != active:
                     log.append({"step": step, "active": new_active})
                     active = new_active
@@ -1313,6 +1352,21 @@ def main():
                          "their product; 'grad_gate' restricts opacity "
                          "sampling to the top --densify-gate-frac by gradient, "
                          "which is closer to what ADC actually does.")
+    ap.add_argument("--cull-tau", type=float, default=0.1,
+                    help="bin training renders at alpha >= this instead of 1/255 "
+                         "until 80%% of the steps, falling to exact by 90%% "
+                         "(SprintGS): fewer tile pairs to sort and blend. At 0.1, "
+                         "the 8 NeRF-synthetic scenes train 14%% faster at 2,000 "
+                         "and 7,000 steps for the same PSNR (+0.01 and +0.05 dB). "
+                         "0 is exact throughout; evaluation is always exact.")
+    ap.add_argument("--relocate-sample-position", action=argparse.BooleanOptionalAction,
+                    default=True,
+                    help="place each relocated or grown copy at a draw from its own "
+                         "gaussian instead of exactly on its target (arXiv "
+                         "2610.13541). On the 8 NeRF-synthetic scenes (validation "
+                         "views) +0.58 dB at 2,000 steps and +0.26 dB at 7,000, "
+                         "every scene better at both. --no-relocate-sample-position "
+                         "is the 3DGS-MCMC placement.")
     ap.add_argument("--filter-3d", action="store_true",
                     help="Mip-Splatting's 3D smoothing filter: band-limit each "
                          "gaussian to the sampling rate of the views that see "

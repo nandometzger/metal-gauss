@@ -481,18 +481,60 @@ def antialias_scale(conic: torch.Tensor, blur: float) -> torch.Tensor:
     return (det_before.clamp_min(0.0) / det_after).clamp(0.0, 1.0).sqrt()
 
 
+
+def cull_opacity(opacities: torch.Tensor, tau: float | None) -> torch.Tensor:
+    """The opacity binning should see so that it bins at alpha >= tau.
+
+    Preprocess (the SnugBox extent) and binning use opacity only through
+    2 ln(255 o), the squared extent of the alpha = 1/255 level set. Giving them
+    o' = exp(max(ln(o / tau), 0.15 ln(255 o))) / 255 moves that level to tau,
+    with SprintGS's floor of 15% of the exact squared extent, so a splat
+    fainter than tau keeps its core and the gradient that can brighten it.
+    The rasteriser still composites with the real opacity: only which
+    (splat, tile) pairs exist changes. None is exact binning.
+    """
+    if tau is None:
+        return opacities
+    lo = torch.log(opacities.clamp_min(1e-12))
+    level = torch.maximum(lo - math.log(tau), 0.15 * (lo + math.log(255.0)))
+    return torch.exp(level) * (1.0 / 255.0)
+
+
+_BACKGROUNDS: dict = {}
+
+
+def _background_on(background, device, dtype) -> torch.Tensor:
+    """The background colour as a tensor on `device`, built once per colour.
+
+    The trainer passes a tuple. Turning it into a device tensor on every render
+    was a host-to-device copy per step: 0.2 ms of a 4.9 ms step at 100k splats
+    and 200 px. A tensor is passed through, moved only if it has to be.
+    """
+    if isinstance(background, torch.Tensor):
+        return background.to(device=device, dtype=dtype)
+    key = (tuple(float(c) for c in background), str(device), dtype)
+    bg = _BACKGROUNDS.get(key)
+    if bg is None:
+        bg = _BACKGROUNDS[key] = torch.tensor(key[0], device=device, dtype=dtype)
+    return bg
+
+
 def render(means, quats, scales, opacities, sh, K, viewmat, W, H,
            sh_degree: int = 3, tile: int | None = None,
            near: float = 0.01, far: float = 100.0,
            background=(0.0, 0.0, 0.0), colors=None, max_radius_frac: float = 1.0,
            sh_rest=None, antialias: bool = False, absgrad_out=None,
-           **_ignored):
+           cull_tau: float | None = None, **_ignored):
     """Same positional signature as torch_ref.render. Returns (rgb, alpha, info).
 
     `sh_rest` is appended LAST rather than beside `sh` on purpose: inserting it
     mid-signature would rebind any caller passing `near`/`far` positionally.
     Pass it (with `sh` as the (N,1,3) DC band) to skip the per-step concatenation
     -- see _PreprocessMetal.
+
+    `cull_tau` bins at alpha >= cull_tau instead of 1/255 (see cull_opacity):
+    fewer pairs, a slightly fainter image. Training only, on a schedule that
+    ends exact; None, the default, is exact.
     """
     from metal_gauss.sh import eval_sh, num_sh_bases
     from metal_gauss.torch_ref import build_cov3d, project
@@ -584,7 +626,8 @@ def render(means, quats, scales, opacities, sh, K, viewmat, W, H,
                                   device=rest_in.device, dtype=rest_in.dtype)
                 rest_in = torch.cat([rest_in, pad], dim=1)
         uv, conic, depth, rxy, valid_i, colors = _PreprocessMetal.apply(
-            means, quats, scales, sh_in, rest_in, opacities.detach(), vm_h.contiguous(),
+            means, quats, scales, sh_in, rest_in,
+            cull_opacity(opacities.detach(), cull_tau), vm_h.contiguous(),
             fx, fy, cx, cy, W, H, near, far, 0.3,
             max_radius_frac * max(W, H), cam_center, sh_degree)
         radius = rxy[:, 0]
@@ -614,7 +657,7 @@ def render(means, quats, scales, opacities, sh, K, viewmat, W, H,
     if not explicit_colors:
         gauss_ids, tile_offsets, tiles_x = build_tile_lists_metal(
             uv.detach(), rxy.detach(), depth.detach(), valid_i,
-            conic.detach(), opacities.detach(), W, H, tile)
+            conic.detach(), cull_opacity(opacities.detach(), cull_tau), W, H, tile)
     else:
         gauss_ids, tile_offsets, tiles_x = build_tile_lists(
             uv.detach(), radius.detach(), depth.detach(), valid_b, W, H, tile,
@@ -625,7 +668,7 @@ def render(means, quats, scales, opacities, sh, K, viewmat, W, H,
         absgrad_out)
 
     if background is not None:
-        bg = torch.as_tensor(background, device=rgb.device, dtype=rgb.dtype)
+        bg = _background_on(background, rgb.device, rgb.dtype)
         rgb = rgb + (1.0 - alpha).clamp_min(0)[..., None] * bg
 
     # uv is the SCREEN-SPACE position. Its gradient is what 3DGS-ADC densifies

@@ -522,6 +522,87 @@ torch::Tensor ssim_chain_backward(torch::Tensor x, torch::Tensor y,
     return d_x;
 }
 
+// The photometric loss with its gradient in the forward (ssim.metal, F-D).
+// Returns {S (1,3,H,W), g9 (9 planes)}.
+std::vector<torch::Tensor> ssim_tail_fused(torch::Tensor b, int64_t H, int64_t W,
+                                           double scale) {
+    checkMPS(b, "blurred stack");
+    TORCH_CHECK(b.numel() == 15 * H * W, "ssim_tail_fused: expected 15*H*W");
+    auto s_out = torch::empty({1, 3, H, W}, b.options());
+    auto g9 = torch::empty({1, 9, H, W}, b.options());
+    const float sc = (float)scale;
+    const int64_t npix = H * W;
+    @autoreleasepool {
+        dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            id<MTLComputePipelineState> ps = pso("ssim_tail_fused");
+            [enc setComputePipelineState:ps];
+            SETBUF(enc, b, 0); SETBUF(enc, s_out, 1); SETBUF(enc, g9, 2);
+            [enc setBytes:&sc length:sizeof(sc) atIndex:3];
+            uint dim[2] = {(uint)npix, (uint)npix};
+            [enc setBytes:dim length:sizeof(dim) atIndex:4];
+            NSUInteger tg = MIN((NSUInteger)256, ps.maxTotalThreadsPerThreadgroup);
+            [enc dispatchThreads:MTLSizeMake((NSUInteger)(3 * npix), 1, 1)
+              threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
+            [enc endEncoding];
+            torch::mps::commit();
+        });
+    }
+    return {s_out, g9};
+}
+
+torch::Tensor ssim_blur_planes(torch::Tensor src, torch::Tensor w, int64_t dir,
+                               int64_t H, int64_t W, int64_t planes) {
+    checkMPS(src, "src"); checkMPS(w, "weights");
+    TORCH_CHECK(src.numel() == planes * H * W, "ssim_blur_planes: expected planes*H*W");
+    auto out = torch::empty_like(src);
+    @autoreleasepool {
+        dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setComputePipelineState:pso("ssim_blur15")];
+            SETBUF(enc, src, 0); SETBUF(enc, w, 1); SETBUF(enc, out, 2);
+            uint hwd[4] = {(uint)W, (uint)H, (uint)dir, (uint)planes};
+            [enc setBytes:hwd length:sizeof(hwd) atIndex:3];
+            [enc dispatchThreads:MTLSizeMake(W, H, planes)
+              threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+            [enc endEncoding];
+            torch::mps::commit();
+        });
+    }
+    return out;
+}
+
+// Returns {dL/dx (H,W,3), per-element loss (H,W,3)}.
+std::vector<torch::Tensor> ssim_chain_fused(torch::Tensor x, torch::Tensor y,
+                                            torch::Tensor g9, torch::Tensor s_map,
+                                            int64_t H, int64_t W,
+                                            double l1_scale, double lam) {
+    checkMPS(x, "x"); checkMPS(y, "y"); checkMPS(g9, "g9"); checkMPS(s_map, "s_map");
+    TORCH_CHECK(x.numel() == 3 * H * W && y.numel() == x.numel(), "expected (H,W,3)");
+    auto d_x = torch::empty_like(x);
+    auto lp = torch::empty_like(x);
+    struct { float l1_scale, lam; } K = {(float)l1_scale, (float)lam};
+    @autoreleasepool {
+        dispatch_sync(torch::mps::get_dispatch_queue(), ^{
+            id<MTLCommandBuffer> cb = torch::mps::get_command_buffer();
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setComputePipelineState:pso("ssim_chain_fused")];
+            SETBUF(enc, x, 0); SETBUF(enc, y, 1); SETBUF(enc, g9, 2); SETBUF(enc, s_map, 3);
+            SETBUF(enc, d_x, 4); SETBUF(enc, lp, 5);
+            [enc setBytes:&K length:sizeof(K) atIndex:6];
+            uint hw[2] = {(uint)W, (uint)H};
+            [enc setBytes:hw length:sizeof(hw) atIndex:7];
+            [enc dispatchThreads:MTLSizeMake(W, H, 3)
+              threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+            [enc endEncoding];
+            torch::mps::commit();
+        });
+    }
+    return {d_x, lp};
+}
+
 struct BinParamsHost { uint N, W, H, tile, tiles_x, tiles_y, pad0, pad1; };
 
 static void bin_dispatch(const char* kern, std::vector<torch::Tensor> bufs,
@@ -635,6 +716,9 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("ssim_stack_blur_h", &ssim_stack_blur_h);
     m.def("ssim_blur15", &ssim_blur15);
     m.def("ssim_chain_backward", &ssim_chain_backward);
+    m.def("ssim_tail_fused", &ssim_tail_fused);
+    m.def("ssim_blur_planes", &ssim_blur_planes);
+    m.def("ssim_chain_fused", &ssim_chain_fused);
     m.def("bin_count", &bin_count);
     m.def("bin_write", &bin_write);
 }
