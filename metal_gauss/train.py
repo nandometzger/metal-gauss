@@ -112,6 +112,41 @@ class _SSIMFused(torch.autograd.Function):
 
 # ---------------------------------------------------------------- init
 
+def photometric_loss(a: torch.Tensor, b: torch.Tensor, kernel: torch.Tensor,
+                     lam: float = 0.2) -> torch.Tensor:
+    """(1 - lam) mean|a - b| + lam (1 - SSIM(a, b)), the training loss.
+
+    The same value and gradient as writing it out with ssim() above, in five
+    Metal dispatches and one reduction: the gradient is computed in the
+    forward pass, because a mean's upstream gradient is known in advance
+    (SprintGS, arXiv 2611.33796, F-D). The backward only scales it.
+    """
+    return _PhotometricLoss.apply(a.contiguous(), b.contiguous(),
+                                  kernel[0, 0, 0].contiguous(), float(lam))
+
+
+class _PhotometricLoss(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, a, b, w, lam):
+        from metal_gauss.metal_backend import _load
+        ext = _load()
+        H, W = a.shape[0], a.shape[1]
+        n = 3 * H * W
+        inter = ext.ssim_stack_blur_h(a, b, w, H, W)
+        blurred = ext.ssim_blur15(inter, w, 1, H, W)
+        s_map, g9 = ext.ssim_tail_fused(blurred, H, W, -lam / n)
+        g9 = ext.ssim_blur_planes(g9, w, 1, H, W, 9)        # vertical adjoint
+        g9 = ext.ssim_blur_planes(g9, w, 0, H, W, 9)        # horizontal adjoint
+        d_a, per_elem = ext.ssim_chain_fused(a, b, g9, s_map, H, W, (1.0 - lam) / n, lam)
+        ctx.save_for_backward(d_a)
+        return per_elem.mean()
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        d_a, = ctx.saved_tensors
+        return d_a * grad_out, None, None, None
+
+
 def scene_extent(scene: Scene) -> float:
     """Radius of the camera cloud -- the scale every position LR is relative to."""
     C = np.stack([(-v.viewmat[:3, :3].T @ v.viewmat[:3, 3]).numpy()
@@ -815,8 +850,7 @@ def train(args) -> dict:
         # Correct the RENDER (not the ground truth) so the exported splat stays
         # in the true photometric space and held-out views need no transform.
         rgb_c = appearance(rgb, view_idx) if appearance is not None else rgb
-        l1 = (rgb_c - gt).abs().mean()
-        loss = 0.8 * l1 + 0.2 * (1.0 - ssim(rgb_c, gt, kernel))
+        loss = photometric_loss(rgb_c, gt, kernel)
         if appearance is not None:
             loss = loss + args.appearance_reg * appearance.regulariser()
         # MCMC regularisers: keep opacity and scale mass in check
