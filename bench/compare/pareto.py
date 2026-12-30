@@ -156,13 +156,10 @@ def main():
                 spec = metal_gauss_spec(scene, n, a.resolution, ply)
                 # bud=0 means "let the trainer choose" -- passing --budget at
                 # all defeats auto_budget(), which is the thing under test.
+                # The start count is left to the trainer, which fits it to
+                # the budget (schedule.default_start_active).
                 if bud:
-                    # start-active must not exceed the budget: the parameter
-                    # tensors are preallocated at `budget`, and an `active`
-                    # above that reads past the end. Half the budget mirrors
-                    # the shipped default's ratio (150k of 300k).
                     spec["budget"] = bud
-                    spec["start_active"] = max(1000, min(150_000, bud // 2))
                 t0 = time.perf_counter()
                 try:
                     rep = run_trainer(spec)

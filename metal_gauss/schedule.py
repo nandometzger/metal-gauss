@@ -25,7 +25,7 @@ def _scale_step(value: int, factor: float, *, zero_is_disabled: bool = False) ->
 
 
 def resolve_training_schedule(*, steps: int, steps_scaler: float,
-                              budget: int | None, start_active: int,
+                              budget: int | None, start_active: int | None,
                               relocate_every: int, eval_every: int,
                               sh_warmup: int, resolution_schedule: int | None,
                               filter_3d_every: int,
@@ -59,11 +59,14 @@ def resolve_training_schedule(*, steps: int, steps_scaler: float,
     )
     resolved_budget = auto_budget(resolved_steps) if budget is None else budget
 
-    resolved_start_active = start_active
-    if resolved_start_active > resolved_budget:
-        # The parameter tensors are preallocated at `budget`; an active count
-        # above that would read past the end.
-        resolved_start_active = max(1000, resolved_budget // 2)
+    if start_active is None:
+        resolved_start_active = default_start_active(resolved_budget)
+    else:
+        resolved_start_active = start_active
+        if resolved_start_active > resolved_budget:
+            # The parameter tensors are preallocated at `budget`; an active
+            # count above that would read past the end.
+            resolved_start_active = max(1000, resolved_budget // 2)
 
     return {
         "steps": resolved_steps,
@@ -158,6 +161,31 @@ def format_duration(seconds: float) -> str:
     if seconds < 3600:
         return f"{seconds // 60}m {seconds % 60:02d}s"
     return f"{seconds // 3600}h {seconds % 3600 // 60:02d}m"
+
+
+START_ACTIVE_CAP = 50_000
+
+
+def default_start_active(budget: int) -> int:
+    """Splats active at step 1 when --start-active is unset.
+
+    Half the budget, and never more than 50k: the rest arrive through the
+    growth ramp. A random splat starts at opacity 0.119, and too many at once
+    fill the volume with a fog the optimiser clears slowly: all 100k of a
+    budget active from step 0 lose 9.7 dB at 1,000 steps
+    (bench/results/shortbudget/LOG.md).
+
+    Above that the start count matters little. 8 NeRF-synthetic scenes,
+    15,000 steps, validation views, same seed:
+
+        300k from 50k  vs 100k from 50k     +0.32 dB [+0.03, +0.61]   worst ficus -0.10
+        300k from 150k vs 100k from 50k     +0.28 dB [-0.02, +0.59]   worst ficus -0.21
+        300k from 50k  vs 300k from 150k    +0.03 dB [-0.04, +0.11]
+
+    The 50k start is the one that passed against 100k, and it trains fewer
+    splats early on.
+    """
+    return max(1000, min(START_ACTIVE_CAP, budget // 2))
 
 
 def auto_budget(steps: int) -> int:
