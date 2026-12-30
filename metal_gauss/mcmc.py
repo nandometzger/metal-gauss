@@ -15,8 +15,11 @@ Correctness notes -- the first implementation got all of these wrong:
   `params[dead] = params[pick]` is a *scatter*: repeats silently last-write-
   win, so the intended N-way split became a 1-way copy with N-1 stragglers.
   Multiplicity is now counted with bincount and applied to the target too.
-* **Placement.** Copies go AT the target, not jittered off it -- the noise
-  term is what explores; jittering here just desynchronises the split.
+* **Placement.** By default copies go AT the target, as in the reference
+  implementation: the noise term is what explores. `sample_position=True`
+  draws each copy's centre from its own (shrunk) gaussian instead, as
+  arXiv 2610.13541 does; that paper's ablation credits it with 0.45 dB at a
+  100k budget. Off until it passes the paired sweep here.
 * **Adam state.** A relocated row carries momentum from its previous life and
   a second moment that mis-scales its first steps. Both are zeroed.
 """
@@ -38,6 +41,21 @@ def _copy_keys(params: dict) -> list[str]:
     return [k for k in params if k not in _CORRECTED]
 
 
+def _place_in_gaussian(params: dict, dst: torch.Tensor) -> None:
+    """Move each copy in `dst` to a draw from its own gaussian.
+
+    The copies already hold their target's centre and their shrunk scales, so
+    mu' = mu + R diag(s') eps, eps ~ N(0, I), has covariance R diag(s')^2 R^T:
+    the copy's own footprint, around the place it was split from.
+    """
+    from metal_gauss.torch_ref import quat_to_rotmat
+
+    R = quat_to_rotmat(params["quats"][dst])
+    s = torch.exp(params["log_scales"][dst])
+    eps = torch.randn(s.shape, device=s.device, dtype=s.dtype)
+    params["means"][dst] += (R @ (s * eps)[..., None])[..., 0]
+
+
 def _binomial_scale_ratio(n: torch.Tensor, o_new: torch.Tensor) -> torch.Tensor:
     """Scale shrink factor for an N-way split, per the MCMC paper's eq. 9.
 
@@ -51,7 +69,8 @@ def _binomial_scale_ratio(n: torch.Tensor, o_new: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def relocate(params: dict, dead_thresh: float = 0.005,
              opt=None, active: int | None = None,
-             weights: torch.Tensor | None = None) -> int:
+             weights: torch.Tensor | None = None,
+             sample_position: bool = False) -> int:
     """Move dead gaussians onto live ones. Returns how many moved.
 
     `weights` chooses WHICH live gaussian each dead one lands on. The MCMC
@@ -89,6 +108,8 @@ def relocate(params: dict, dead_thresh: float = 0.005,
         params[k][dead] = params[k][pick]
     params["log_scales"][dead] = params["log_scales"][pick] + torch.log(ratio)[:, None]
     params["logit_opac"][dead] = logit_new
+    if sample_position:
+        _place_in_gaussian(params, dead)
 
     # the targets shrink too -- they now share the job with their copies
     uniq = torch.unique(pick)
@@ -122,7 +143,8 @@ def reset_adam_state(opt, params: dict, idx: torch.Tensor) -> None:
 
 @torch.no_grad()
 def grow(params: dict, target: int, active: int, opt=None,
-         weights: torch.Tensor | None = None) -> int:
+         weights: torch.Tensor | None = None,
+         sample_position: bool = False) -> int:
     """Activate more gaussians by cloning opacity-sampled live ones.
 
     Capacity ramp in the spirit of ADC growth, without gradient bookkeeping:
@@ -154,6 +176,8 @@ def grow(params: dict, target: int, active: int, opt=None,
     params["logit_opac"][dst] = logit_new
     params["logit_opac"][pick] = logit_new
     params["log_scales"][pick] += torch.log(ratio)[:, None]
+    if sample_position:
+        _place_in_gaussian(params, dst)
 
     if opt is not None:
         reset_adam_state(opt, params, torch.cat([dst, pick]))

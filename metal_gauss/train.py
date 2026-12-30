@@ -881,13 +881,15 @@ def train(args) -> dict:
                     else:
                         w = None
             if densify_now and step < relocate_until:
-                moved = relocate(p, opt=opt, active=active, weights=w)
+                moved = relocate(p, opt=opt, active=active, weights=w,
+                                 sample_position=args.relocate_sample_position)
                 if moved:
                     log.append({"step": step, "relocated": moved})
             if args.grow and densify_now and step <= grow_until:
                 target = int(args.start_active + (args.budget - args.start_active)
                              * min(1.0, step / max(grow_until, 1)))
-                new_active = grow(p, target, active, opt=opt, weights=w)
+                new_active = grow(p, target, active, opt=opt, weights=w,
+                                  sample_position=args.relocate_sample_position)
                 if new_active != active:
                     log.append({"step": step, "active": new_active})
                     active = new_active
@@ -1313,6 +1315,11 @@ def main():
                          "their product; 'grad_gate' restricts opacity "
                          "sampling to the top --densify-gate-frac by gradient, "
                          "which is closer to what ADC actually does.")
+    ap.add_argument("--relocate-sample-position", action=argparse.BooleanOptionalAction,
+                    default=False,
+                    help="place each relocated or grown copy at a draw from its own "
+                         "gaussian instead of exactly on its target (arXiv "
+                         "2610.13541). Off by default: not yet measured here.")
     ap.add_argument("--filter-3d", action="store_true",
                     help="Mip-Splatting's 3D smoothing filter: band-limit each "
                          "gaussian to the sampling rate of the views that see "
