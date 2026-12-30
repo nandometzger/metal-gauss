@@ -1,0 +1,6 @@
+  lichtfeld    500    0.69 min        23.440 dB  4,106,884 splats
+  lichtfeld   1000    2.65 min        28.259 dB  5,000,000 splats
+  lichtfeld   2000    6.78 min        29.550 dB  5,000,000 splats
+  lichtfeld   4000   13.24 min        31.743 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/mic_lichtfeld.json.tmp

@@ -1,0 +1,6 @@
+  lichtfeld    500    0.87 min        19.317 dB  5,000,000 splats
+  lichtfeld   1000    2.92 min        23.028 dB  5,000,000 splats
+  lichtfeld   2000    7.26 min        26.003 dB  5,000,000 splats
+  lichtfeld   4000   12.67 min        28.301 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/materials_lichtfeld.json.tmp

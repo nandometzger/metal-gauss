@@ -1,0 +1,8 @@
+  lichtfeld    500    0.66 min        19.887 dB  5,000,000 splats
+  lichtfeld   1000    2.63 min        27.845 dB  5,000,000 splats
+  lichtfeld   2000    6.43 min        33.941 dB  5,000,000 splats
+  lichtfeld   4000   12.40 min        35.312 dB  5,000,000 splats
+  lichtfeld   7000   20.69 min        34.658 dB  5,000,000 splats
+  lichtfeld  15000   42.63 min        32.826 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/lego_lichtfeld.json.tmp

@@ -1,0 +1,12 @@
+20:12:59 chair 4000 in; stopping full sweep
+chair kept: [500, 1000, 2000, 4000]
+start short 2026-12-29 20:13:07 git 685d09f dirty=0
+skip lego
+skip drums
+skip ficus
+skip chair
+2026-12-29 20:41:15 hotdog rc=0 1688s
+2026-12-29 21:07:06 materials rc=0 1551s
+2026-12-29 21:32:28 mic rc=0 1522s
+2026-12-29 21:59:17 ship rc=0 1609s
+done 2026-12-29 21:59:17

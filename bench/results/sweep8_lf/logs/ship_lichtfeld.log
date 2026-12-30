@@ -1,0 +1,6 @@
+  lichtfeld    500    0.94 min        20.037 dB  5,000,000 splats
+  lichtfeld   1000    2.87 min        24.824 dB  5,000,000 splats
+  lichtfeld   2000    6.92 min        28.509 dB  5,000,000 splats
+  lichtfeld   4000   13.85 min        29.763 dB  5,000,000 splats
+
+-> /tmp/sweep_lf/ship_lichtfeld.json.tmp
