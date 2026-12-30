@@ -2,8 +2,9 @@
 
 3DGS-MCMC puts each copy exactly on its target and leaves exploration to the
 noise term. `sample_position=True` instead draws the copy's centre from the
-copy's own (already shrunk) gaussian, as in arXiv 2610.13541, Sec. 4.3. Off by
-default until it passes the paired 8-scene sweep.
+copy's own (already shrunk) gaussian, as in arXiv 2610.13541, Sec. 4.3. The
+functions keep the exact placement unless asked; the trainer asks, through
+--relocate-sample-position, which is on by default.
 """
 from __future__ import annotations
 
