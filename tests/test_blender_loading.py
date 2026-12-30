@@ -20,19 +20,24 @@ from metal_gauss.blender import load_blender
 _GL2CV = np.diag([1.0, -1.0, -1.0, 1.0]).astype(np.float32)
 
 
-def _write_scene(root, n_train=3, n_test=5, size=16):
-    """A miniature NeRF-synthetic scene: RGBA PNGs plus the two transforms."""
+# Each split's cameras sit at a different height, so a view can be traced to
+# the split it came from.
+_SPLIT_Y = {"train": 1.0, "test": 1.0, "val": 7.0}
+
+
+def _write_scene(root, n_train=3, n_test=5, size=16, n_val=4):
+    """A miniature NeRF-synthetic scene: RGBA PNGs plus the three transforms."""
     from PIL import Image
 
     rng = np.random.default_rng(0)
-    for split, n in (("train", n_train), ("test", n_test)):
+    for split, n in (("train", n_train), ("test", n_test), ("val", n_val)):
         (root / split).mkdir(parents=True, exist_ok=True)
         frames = []
         for i in range(n):
             px = rng.integers(0, 256, (size, size, 4), dtype=np.uint8)
             Image.fromarray(px, mode="RGBA").save(root / split / f"r_{i}.png")
             c2w = np.eye(4, dtype=np.float32)
-            c2w[:3, 3] = [float(i), 1.0, 2.0]
+            c2w[:3, 3] = [float(i), _SPLIT_Y[split], 2.0]
             frames.append({"file_path": f"./{split}/r_{i}",
                            "transform_matrix": c2w.tolist()})
         (root / f"transforms_{split}.json").write_text(
@@ -137,3 +142,31 @@ def test_missing_frames_are_skipped_not_faked(scene_root):
     assert len(scene.heldout) == 4
     assert [v.name for v in scene.heldout] == \
         ["r_0.png", "r_1.png", "r_2.png", "r_4.png"]
+
+
+# --------------------------------------------------------------------------
+# Defaults are chosen on the validation split and only reported on the test
+# split, so a run must be able to hold out either -- and never the views it
+# trains on.
+# --------------------------------------------------------------------------
+
+def _centre(view):
+    R, t = view.viewmat[:3, :3].numpy(), view.viewmat[:3, 3].numpy()
+    return -R.T @ t
+
+
+def test_heldout_split_defaults_to_test(scene_root):
+    assert len(load_blender(scene_root).heldout) == 5
+
+
+def test_heldout_split_val_reads_the_validation_views(scene_root):
+    scene = load_blender(scene_root, heldout_split="val")
+    assert len(scene.heldout) == 4
+    first = json.loads((scene_root / "transforms_val.json").read_text())["frames"][0]
+    np.testing.assert_allclose(_centre(scene.heldout[0]),
+                               np.array(first["transform_matrix"])[:3, 3], atol=1e-5)
+
+
+def test_heldout_split_never_uses_training_views(scene_root):
+    with pytest.raises(ValueError, match="test.*val"):
+        load_blender(scene_root, heldout_split="train")

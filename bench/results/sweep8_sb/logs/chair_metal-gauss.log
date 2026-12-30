@@ -1,0 +1,10 @@
+  metal-gauss     500 b=30k    0.14 min        23.737 dB     27,857 splats
+  metal-gauss     700 b=30k    0.16 min        25.214 dB     27,269 splats
+  metal-gauss    1000 b=100k    0.28 min        29.197 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.49 min        31.478 dB    100,000 splats
+  metal-gauss    3000 b=100k    0.72 min        32.816 dB    100,000 splats
+  metal-gauss    4000 b=100k    0.98 min        33.739 dB    100,000 splats
+  metal-gauss    7000 b=100k    1.72 min        34.878 dB    100,000 splats
+  metal-gauss   15000 b=100k    3.99 min        35.550 dB    100,000 splats
+
+-> bench/results/sweep8_sb/chair_metal-gauss.json

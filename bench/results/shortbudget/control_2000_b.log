@@ -1,0 +1,12 @@
+  chair       27.59 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  drums       23.79 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  ficus       24.26 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  hotdog      33.77 dB     0.7 min   100,000 splats  budget=100,000 nd=2
+  lego        27.08 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  materials   24.05 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  mic         28.11 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+  ship        27.15 dB     0.6 min   100,000 splats  budget=100,000 nd=2
+
+  MEAN over 8 scenes: 26.97 dB
+  total 4.8 min
+  -> bench/results/shortbudget/control_2000_b.json.tmp

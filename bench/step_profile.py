@@ -17,17 +17,20 @@ from pathlib import Path
 import numpy as np
 import torch
 
+# ROOT on sys.path so `bench.*` imports when this file is run directly. Without
+# it sys.path[0] is bench/, which contains bench.py, and `import bench` resolves
+# to that module instead of this package -- so this has to come BEFORE the
+# first `from bench import`, not after it. And before the first
+# `metal_gauss` import: the dev venv's editable install points at one
+# checkout, and a run from another would profile that one's code.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from metal_gauss.dataset import load_scene
 from metal_gauss.mcmc import add_noise, grow, relocate
 from metal_gauss.metal_backend import render
 from metal_gauss.train import (_gaussian_kernel, init_params, make_optimizer,
                                render_view, scene_extent, split_sh, ssim)
 
-# ROOT on sys.path so `bench.*` imports when this file is run directly. Without
-# it sys.path[0] is bench/, which contains bench.py, and `import bench` resolves
-# to that module instead of this package -- so this has to come BEFORE the
-# first `from bench import`, not after it.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bench import paths as _paths  # noqa: E402
 

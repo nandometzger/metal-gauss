@@ -433,3 +433,27 @@ def test_a_checkpoint_records_the_version_of_the_code_that_ran(tmp_path, monkeyp
     train_mod.main()
     assert read_checkpoint(tmp_path / "c.pt")["env"]["version"] == "0.0.0+running"
     assert json.loads((tmp_path / "c.json").read_text())["env"]["version"] == "0.0.0+running"
+
+
+@mps
+def test_a_resume_after_the_late_drop_keeps_the_dropped_rates(tmp_path, monkeypatch):
+    """--late-lr-scale multiplies every group's configured rate once.
+
+    A checkpoint written after the drop already holds the dropped rates in its
+    optimizer state, so a resume must take the configured rates from the
+    command, not from the restored groups, or the drop is applied twice.
+    """
+    scene = _write_scene(tmp_path / "mini")
+    late = ["--late-lr-scale", "0.1", "--late-lr-start", "0.4"]   # from step 20 of 50
+    _run(monkeypatch, scene, tmp_path, "s1", "--checkpoint-every", "5", *late)
+    _run(monkeypatch, scene, tmp_path, "rs", "--resume", str(tmp_path / "s1.step000025.pt"),
+         "--checkpoint-every", "5", *late)
+
+    from metal_gauss.train import read_checkpoint
+
+    def lrs(path):
+        return {g["name"]: g["lr"]
+                for g in read_checkpoint(path)["optimizer"]["state_dict"]["param_groups"]}
+
+    straight, resumed = lrs(tmp_path / "s1.step000030.pt"), lrs(tmp_path / "rs.step000030.pt")
+    assert resumed == pytest.approx(straight), (straight, resumed)

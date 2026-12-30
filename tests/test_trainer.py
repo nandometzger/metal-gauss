@@ -521,3 +521,146 @@ def test_run_report_names_the_chip():
     env = _run_report(argparse.Namespace(steps=10, budget=100), [], 1.0, 100)["env"]
     assert env["chip"] and env["chip"].startswith("Apple"), env
     assert env["memory_gb"] > 0 and env["model"]
+
+
+# --------------------------------------------------------------------------
+# Learning rates as options. spirula-studio's are 2-4x higher on scales,
+# opacity and colour, with a decaying scales rate and a late drop; these
+# options let that be measured. Their defaults must be today's trainer.
+# --------------------------------------------------------------------------
+
+def _lr_params(n=12):
+    return {"means": torch.randn(n, 3), "log_scales": torch.randn(n, 3),
+            "quats": torch.randn(n, 4), "logit_opac": torch.randn(n),
+            "sh_dc": torch.randn(n, 1, 3), "sh_rest": torch.randn(n, 15, 3)}
+
+
+def test_default_learning_rates():
+    """Opacity 5e-2 and SH DC 5e-3 (from 1e-2 and 2.5e-3): +1.43 / +4.51 / +2.90
+    dB at 500 / 1000 / 2000 steps on all 8 validation scenes, every scene up,
+    and no regression to 15000 (bench/results/shortbudget/LOG.md)."""
+    from metal_gauss.train import make_optimizer
+    opt = make_optimizer(_lr_params(), 3e-4)
+    lrs = {g["name"]: g["lr"] for g in opt.param_groups}
+    assert lrs == pytest.approx({"means": 3e-4, "scales": 5e-3, "quats": 1e-3,
+                                 "opac": 5e-2, "sh_dc": 5e-3, "sh_rest": 2.5e-4})
+
+
+def test_the_trainer_cli_defaults_to_the_same_rates(monkeypatch):
+    import sys
+
+    import metal_gauss.train as train_mod
+
+    seen = {}
+    monkeypatch.setattr(train_mod, "train", lambda args: seen.update(vars(args)))
+    monkeypatch.setattr(sys, "argv", ["metal-gauss-train", "--blender", "unused"])
+    train_mod.main()
+    assert (seen["lr_opac"], seen["lr_sh_dc"], seen["lr_scales"], seen["lr_quats"]) == \
+        pytest.approx((5e-2, 5e-3, 5e-3, 1e-3))
+
+
+def test_learning_rates_can_be_set_per_group():
+    from metal_gauss.train import make_optimizer
+    opt = make_optimizer(_lr_params(), 3e-4, lr_opac=2.5e-2, lr_scales=2e-2,
+                         lr_quats=1.5e-3, lr_sh_dc=5e-3)
+    lrs = {g["name"]: g["lr"] for g in opt.param_groups}
+    assert lrs == pytest.approx({"means": 3e-4, "scales": 2e-2, "quats": 1.5e-3,
+                                 "opac": 2.5e-2, "sh_dc": 5e-3, "sh_rest": 2.5e-4})
+
+
+def test_scales_lr_decays_exponentially_to_its_end_value():
+    from metal_gauss.train import lr_multipliers
+    kw = dict(lr_scales=2e-2, lr_scales_end=5e-3, late_lr_scale=1.0, late_lr_start=0.85)
+    assert lr_multipliers(0, 1000, **kw)["scales"] == pytest.approx(2e-2)
+    assert lr_multipliers(500, 1000, **kw)["scales"] == pytest.approx(1e-2, abs=1e-9)
+    assert lr_multipliers(1000, 1000, **kw)["scales"] == pytest.approx(5e-3)
+
+
+def test_late_lr_drop_applies_after_its_start():
+    from metal_gauss.train import lr_multipliers
+    kw = dict(lr_scales=5e-3, lr_scales_end=None, late_lr_scale=0.1, late_lr_start=0.85)
+    assert lr_multipliers(850, 1000, **kw)["late"] == 1.0
+    assert lr_multipliers(851, 1000, **kw)["late"] == pytest.approx(0.1)
+
+
+def test_defaults_make_every_multiplier_one():
+    from metal_gauss.train import lr_multipliers
+    for step in (0, 1, 500, 999, 1000):
+        m = lr_multipliers(step, 1000, lr_scales=5e-3, lr_scales_end=None,
+                           late_lr_scale=1.0, late_lr_start=0.85)
+        assert m == {"scales": 5e-3, "late": 1.0}
+
+
+# --------------------------------------------------------------------------
+# Position steps scaled to each splat's size: a splat's position step in
+# proportion to its own size relative to the median, clamped to [0.1, 10].
+# --------------------------------------------------------------------------
+
+def _moves(sizes, active=None):
+    from metal_gauss.train import size_scaled_step
+    n = len(sizes)
+    old = torch.zeros(n, 3)
+    new = torch.ones(n, 3)                         # Adam moved every row by 1
+    log_scales = torch.log(torch.tensor(sizes, dtype=torch.float32))[:, None].repeat(1, 3)
+    out = size_scaled_step(old, new, log_scales, n if active is None else active)
+    return (out - old)[:, 0]
+
+
+def test_a_splat_twice_the_median_size_moves_twice_as_far():
+    d = _moves([1.0, 2.0, 4.0])
+    assert d[2] / d[1] == pytest.approx(2.0)
+    assert d[1] == pytest.approx(1.0)
+
+
+def test_the_size_scaling_is_clamped_to_ten():
+    d = _moves([1.0, 1.0, 100.0])
+    assert d[2] == pytest.approx(10.0)
+
+
+def test_inactive_rows_keep_what_the_optimizer_wrote():
+    d = _moves([1.0, 2.0, 50.0], active=2)
+    assert d[2] == pytest.approx(1.0)
+
+
+def test_scene_mode_leaves_the_optimizer_step_alone():
+    from metal_gauss.train import means_after_step
+    old, new = torch.zeros(4, 3), torch.randn(4, 3)
+    out = means_after_step("scene", old, new, torch.randn(4, 3), 4)
+    assert out is new
+
+
+# --------------------------------------------------------------------------
+# How the random seed cloud starts: initial opacity and a size multiplier.
+# --------------------------------------------------------------------------
+
+def _tiny_scene(n=200):
+    from types import SimpleNamespace
+    rng = np.random.default_rng(1)
+    return SimpleNamespace(points=rng.random((n, 3), dtype=np.float32),
+                           colors=rng.random((n, 3), dtype=np.float32))
+
+
+def test_default_init_is_unchanged():
+    from metal_gauss.train import init_params
+    torch.manual_seed(0)
+    a = init_params(_tiny_scene(), 300, "cpu")
+    assert torch.equal(a["logit_opac"], torch.full((300,), -2.0))
+    torch.manual_seed(0)
+    b = init_params(_tiny_scene(), 300, "cpu", init_opacity=None, init_scale_mult=1.0)
+    assert torch.equal(a["log_scales"], b["log_scales"])
+
+
+def test_init_opacity_sets_every_splat():
+    from metal_gauss.train import init_params
+    p = init_params(_tiny_scene(), 300, "cpu", init_opacity=0.3)
+    assert torch.allclose(torch.sigmoid(p["logit_opac"]), torch.tensor(0.3), atol=1e-6)
+
+
+def test_init_scale_mult_scales_every_splat():
+    from metal_gauss.train import init_params
+    torch.manual_seed(0)
+    a = init_params(_tiny_scene(), 300, "cpu")
+    torch.manual_seed(0)
+    b = init_params(_tiny_scene(), 300, "cpu", init_scale_mult=2.0)
+    assert torch.allclose(b["log_scales"] - a["log_scales"],
+                          torch.tensor(np.log(2.0), dtype=torch.float32), atol=1e-6)

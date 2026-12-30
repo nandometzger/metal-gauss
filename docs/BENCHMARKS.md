@@ -165,6 +165,60 @@ sustained-load numbers. Comparing them is fair, since every implementation ran u
 the same load. Read on their own, they understate what a cool machine does: see
 [Caveats](#caveats).
 
+### Short-budget defaults (2026-12-29)
+
+The tables in this document and the README were measured before two learning
+rates changed: opacity from 1e-2 to 5e-2 and SH DC colour from 2.5e-3 to
+5e-3 (higher SH bands follow at a twentieth). They were chosen on the
+**validation** split, so the test split the tables report stays untuned, and
+each was adopted only after its paired 95% interval over the 8 scenes
+excluded zero with no scene losing more than 0.3 dB:
+
+| steps | old defaults | new defaults | gain | 95% interval | worst scene |
+|---:|---:|---:|---:|---|---|
+| 500 | 21.99 | 23.42 | +1.43 | [+0.94, +1.91] | drums +0.36 |
+| 1 000 | 23.55 | 28.06 | +4.51 | [+2.14, +6.88] | ship +1.27 |
+| 2 000 | 27.01 | 29.92 | +2.90 | [+1.59, +4.21] | ship +1.14 |
+| 4 000 | 29.33 | 32.08 | +2.76 | [+1.29, +4.23] | ship +0.96 |
+| 7 000 | 30.73 | 33.04 | +2.31 | [+0.85, +3.76] | drums +0.72 |
+| 15 000 | 32.21 | 33.57 | +1.36 | [+0.25, +2.48] | hotdog -0.01 |
+
+*8-scene mean PSNR on the validation split (100 views per scene), over white,
+800 px, seed 0; Apple M5 (Mac17,3, 24 GB), macOS 27.0.1, torch 2.13.0. Training
+time per scene is lower at every rung (by 9-22 % up to 4 000 steps) except
+7 000, where it is 3.5 % higher. The screening behind it, the
+rejected ideas and the noise floor are in `bench/results/shortbudget/LOG.md`.*
+
+On the **test** split, with the same harness as the December sweep
+(`bench/compare/pareto.py`, scored by `bench/compare/score_ply.py`), plus 700
+and 3 000 steps to fill the gaps between rungs:
+
+| steps | December | new defaults | gain | worst scene | s/scene, December | s/scene, new |
+|---:|---:|---:|---:|---|---:|---:|
+| 500 | 21.55 | 22.94 | +1.39 | drums +0.15 | 9 | 8 |
+| 700 | — | 24.38 | | | | 10 |
+| 1 000 | 22.82 | 27.63 | +4.80 | ship +1.49 | 22 | 16 |
+| 2 000 | 26.33 | 29.50 | +3.17 | ship +1.31 | 38 | 29 |
+| 3 000 | — | 30.84 | | | | 43 |
+| 4 000 | 28.80 | 31.72 | +2.92 | ship +1.20 | 68 | 58 |
+| 7 000 | 30.32 | 32.63 | +2.31 | drums +0.80 | 112 | 103 |
+| 15 000 | 31.93 | 33.11 | +1.18 | hotdog -0.23 | 265 | 240 |
+
+*8-scene mean PSNR on the official test views, one run per cell
+(`bench/results/sweep8_sb/`, build d3c3daf). The December runs were on an idle
+machine at night, the new ones in the daytime with nothing else on the GPU;
+the new defaults are faster at every rung regardless. The rows say
+`dirty: true` because the sweep wrote its own results into the checkout it
+measured; no tracked file there differed from d3c3daf.*
+
+The slow opacity rate is also what made PSNR fall from 500 to 1 000 steps:
+ficus, chair and mic fell on the test split in December (ficus 21.46 to
+19.16), and all three now rise (ficus 22.83 to 29.18, chair 23.74 to 29.20,
+mic 26.33 to 29.38). The one cell that loses is hotdog at 15 000 steps, by
+0.23 dB in a single run, not repeated; the run-to-run noise at 15 000 steps
+has not been measured. The tables above, and the README's, still show the
+December numbers until they are rebuilt with the other trainers.
+
 ## The full 8-scene ladder
 
 Every implementation at every rung, sorted by wall-clock. The README carries the compact

@@ -1,0 +1,10 @@
+  metal-gauss     500 b=30k    0.16 min        27.201 dB     27,857 splats
+  metal-gauss     700 b=30k    0.18 min        29.285 dB     27,269 splats
+  metal-gauss    1000 b=100k    0.30 min        32.844 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.55 min        34.622 dB    100,000 splats
+  metal-gauss    3000 b=100k    0.81 min        35.799 dB    100,000 splats
+  metal-gauss    4000 b=100k    1.09 min        36.500 dB    100,000 splats
+  metal-gauss    7000 b=100k    1.95 min        37.183 dB    100,000 splats
+  metal-gauss   15000 b=100k    4.46 min        37.509 dB    100,000 splats
+
+-> bench/results/sweep8_sb/hotdog_metal-gauss.json

@@ -97,11 +97,23 @@ def _decode_all(angle_x: float, frames: list[tuple[Path, dict]],
             lambda a: _decode(a[0], a[1], angle_x, max_resolution), frames))
 
 
+HELDOUT_SPLITS = ("test", "val")
+
+
 def load_blender(root: str | Path, max_resolution: int = 800,
-                 n_init: int = 100_000, seed: int = 0) -> Scene:
+                 n_init: int = 100_000, seed: int = 0,
+                 heldout_split: str = "test") -> Scene:
+    """A NeRF-synthetic scene: the official train split, and one held out.
+
+    `heldout_split` is "test" (what the benchmark reports) or "val" (what
+    defaults are chosen on, so the reported split is not the tuned one).
+    """
+    if heldout_split not in HELDOUT_SPLITS:
+        raise ValueError(f"heldout_split must be one of {HELDOUT_SPLITS}, "
+                         f"not {heldout_split!r}")
     root = Path(root)
     train_angle, train_frames = _frames(root, "train")
-    test_angle, test_frames = _frames(root, "test")
+    test_angle, test_frames = _frames(root, heldout_split)
     train = _decode_all(train_angle, train_frames, max_resolution)
     if not train:
         raise FileNotFoundError(f"no training frames under {root}")

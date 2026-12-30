@@ -118,7 +118,13 @@ def scene_extent(scene: Scene) -> float:
     return float(np.linalg.norm(C - C.mean(0), axis=1).max())
 
 
-def init_params(scene: Scene, budget: int, device: str) -> dict:
+def init_params(scene: Scene, budget: int, device: str, *,
+                init_opacity: float | None = None, init_scale_mult: float = 1.0) -> dict:
+    """Parameters for a run that starts from the scene's points.
+
+    `init_opacity` None keeps the historical logit of exactly -2.0 (opacity
+    0.119); `init_scale_mult` multiplies every initial size.
+    """
     pts = scene.points
     cols = scene.colors
     if len(pts) > budget:
@@ -147,14 +153,17 @@ def init_params(scene: Scene, budget: int, device: str) -> dict:
     sh = torch.zeros(budget, 16, 3, device=device)
     sh[:, 0] = (torch.tensor(cols, dtype=torch.float32, device=device) - 0.5) / C0
 
+    log_scales = torch.log(torch.tensor(
+        np.repeat(s0[:, None], 3, 1), dtype=torch.float32, device=device))
+    if init_scale_mult != 1.0:
+        log_scales = log_scales + math.log(init_scale_mult)
+    logit0 = -2.0 if init_opacity is None else math.log(init_opacity / (1.0 - init_opacity))
     return {
         "means": means.requires_grad_(True),
-        "log_scales": torch.log(torch.tensor(
-            np.repeat(s0[:, None], 3, 1), dtype=torch.float32, device=device)
-        ).requires_grad_(True),
+        "log_scales": log_scales.requires_grad_(True),
         "quats": torch.cat([torch.ones(budget, 1, device=device),
                             torch.zeros(budget, 3, device=device)], 1).requires_grad_(True),
-        "logit_opac": torch.full((budget,), -2.0, device=device).requires_grad_(True),
+        "logit_opac": torch.full((budget,), logit0, device=device).requires_grad_(True),
         "sh": sh.requires_grad_(True),
     }
 
@@ -269,7 +278,48 @@ def split_sh(p: dict) -> dict:
     return p
 
 
-def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
+def lr_multipliers(step: int, steps: int, *, lr_scales: float,
+                   lr_scales_end: float | None, late_lr_scale: float,
+                   late_lr_start: float) -> dict[str, float]:
+    """The scales group's LR at `step`, and the late multiplier for every group.
+
+    The scales LR decays exponentially from `lr_scales` to `lr_scales_end`
+    (constant when that is None, as it always was). After `late_lr_start` of
+    the run every group is multiplied by `late_lr_scale` (1.0: no drop).
+    """
+    end = lr_scales if lr_scales_end is None else lr_scales_end
+    scales = lr_scales * (end / lr_scales) ** (step / max(steps, 1))
+    late = late_lr_scale if step > late_lr_start * steps else 1.0
+    return {"scales": scales, "late": late}
+
+
+def size_scaled_step(old: torch.Tensor, new: torch.Tensor, log_scales: torch.Tensor,
+                     active: int) -> torch.Tensor:
+    """Rescale each active splat's position step by its size relative to the median.
+
+    The optimizer moved row i from old[i] to new[i]; this keeps the direction
+    and scales the length by mean(size_i) / median(mean(size)), clamped to
+    [0.1, 10], so a splat moves in proportion to how big it is rather than by
+    one scene-wide rate. Rows at and past `active` keep what the optimizer wrote.
+    """
+    size = torch.exp(log_scales[:active]).mean(1)
+    f = (size / size.median()).clamp(0.1, 10.0)
+    out = new.clone()
+    out[:active] = old[:active] + (new[:active] - old[:active]) * f[:, None]
+    return out
+
+
+def means_after_step(mode: str, old: torch.Tensor, new: torch.Tensor,
+                     log_scales: torch.Tensor, active: int) -> torch.Tensor:
+    """The positions after an optimizer step under --means-step."""
+    if mode == "scene":
+        return new
+    return size_scaled_step(old, new, log_scales, active)
+
+
+def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 5e-2,
+                   lr_scales: float = 5e-3, lr_quats: float = 1e-3,
+                   lr_sh_dc: float = 5e-3,
                    sh_lr_div: float = 20.0, selective: bool = False,
                    selective_groups: str = "sh",
                    selective_steps: str = "global",
@@ -277,11 +327,11 @@ def make_optimizer(p: dict, lr_means0: float, *, lr_opac: float = 1e-2,
                    lr_appearance: float = 1e-3):
     groups = [
         {"params": [p["means"]], "lr": lr_means0, "name": "means"},
-        {"params": [p["log_scales"]], "lr": 5e-3, "name": "scales"},
-        {"params": [p["quats"]], "lr": 1e-3, "name": "quats"},
+        {"params": [p["log_scales"]], "lr": lr_scales, "name": "scales"},
+        {"params": [p["quats"]], "lr": lr_quats, "name": "quats"},
         {"params": [p["logit_opac"]], "lr": lr_opac, "name": "opac"},
-        {"params": [p["sh_dc"]], "lr": 2.5e-3, "name": "sh_dc"},
-        {"params": [p["sh_rest"]], "lr": 2.5e-3 / sh_lr_div, "name": "sh_rest"},
+        {"params": [p["sh_dc"]], "lr": lr_sh_dc, "name": "sh_dc"},
+        {"params": [p["sh_rest"]], "lr": lr_sh_dc / sh_lr_div, "name": "sh_rest"},
     ]
     if appearance is not None:
         # One row per training image, not per Gaussian: SelectiveAdam must not
@@ -529,7 +579,8 @@ def train(args) -> dict:
                   "resumed": ck["resume"]}
     if args.blender:
         from metal_gauss.blender import load_blender
-        scene = load_blender(args.blender, args.max_resolution)
+        scene = load_blender(args.blender, args.max_resolution,
+                             heldout_split=args.heldout_split)
         # The Blender PNGs are composited over WHITE, so the renderer must
         # fill unoccupied pixels with white too. Leaving the default black
         # background here cost ~10 dB on lego and looks exactly like a broken
@@ -572,7 +623,8 @@ def train(args) -> dict:
             print("  --filter-3d: a file exported under --filter-3d has it baked in, "
                   "and is now filtered twice")
     else:
-        p = init_params(scene, args.budget, device)
+        p = init_params(scene, args.budget, device, init_opacity=args.init_opacity,
+                        init_scale_mult=args.init_scale_mult)
     sh_floor = 0
     if init["source"] == "file":
         sh_floor = init["sh_degree_learnt"]
@@ -595,12 +647,18 @@ def train(args) -> dict:
         if ck is not None:
             appearance.load_state_dict(ck["appearance"])
     opt = make_optimizer(p, lr_means0, lr_opac=args.lr_opac,
+                         lr_scales=args.lr_scales, lr_quats=args.lr_quats,
+                         lr_sh_dc=args.lr_sh_dc,
                          sh_lr_div=args.sh_lr_div,
                          selective=args.selective_adam,
                          selective_groups=args.selective_adam_groups,
                          selective_steps=args.selective_adam_steps,
                          fused=args.fused_adam,
                          appearance=appearance, lr_appearance=args.lr_appearance)
+    # Every group's LR as configured, before any schedule touches it. Read
+    # before a resume restores the groups: a checkpoint written after the late
+    # drop holds the dropped rates, and they would be dropped again.
+    base_lr = {g["name"]: g["lr"] for g in opt.param_groups}
     if ck is not None:
         restore_optimizer(opt, ck["optimizer"])
     if appearance is not None:
@@ -722,7 +780,14 @@ def train(args) -> dict:
 
         # anneal the position LR (and with it the exploration noise)
         cur_lr_means = lr_means0 * (lr_decay ** step)
-        opt.param_groups[0]["lr"] = cur_lr_means
+        m = lr_multipliers(step, args.steps, lr_scales=args.lr_scales,
+                           lr_scales_end=args.lr_scales_end,
+                           late_lr_scale=args.late_lr_scale,
+                           late_lr_start=args.late_lr_start)
+        for g in opt.param_groups:
+            g["lr"] = (cur_lr_means if g["name"] == "means" else
+                       m["scales"] if g["name"] == "scales" else
+                       base_lr[g["name"]]) * m["late"]
         # SH degree warmup: +1 band per warmup interval
         sh_deg = sh_degree_at(step, args.sh_warmup, sh_floor)
 
@@ -760,7 +825,13 @@ def train(args) -> dict:
 
         opt.zero_grad(set_to_none=True) if not args.selective_adam else opt.zero_grad()
         loss.backward()
+        means_before = p["means"].detach().clone() if args.means_step != "scene" else None
         opt.step(info["valid_mask"]) if args.selective_adam else opt.step()
+        if means_before is not None:
+            with torch.no_grad():
+                p["means"].copy_(means_after_step(args.means_step, means_before,
+                                                  p["means"].detach(),
+                                                  p["log_scales"].detach(), active))
 
         if args.densify_weight != "opacity":
             with torch.no_grad():
@@ -1158,6 +1229,10 @@ def main():
                                       "Uses the published train/test split, for "
                                       "absolute calibration against reported numbers.")
     ap.add_argument("--images")
+    ap.add_argument("--heldout-split", choices=["test", "val"], default="test",
+                    help="with --blender: the split held out and scored. test is "
+                         "what the benchmark reports; val is what defaults are "
+                         "chosen on, so the reported split is not the tuned one.")
     ap.add_argument("--steps", type=int, default=10000)
     ap.add_argument("--budget", type=int, default=None,
                     help="gaussian capacity. Default scales with --steps; see "
@@ -1179,7 +1254,31 @@ def main():
     ap.add_argument("--lr-means-end", type=float, default=2e-6)
     ap.add_argument("--lr-scene-scaled", action=argparse.BooleanOptionalAction,
                     default=True)
-    ap.add_argument("--lr-opac", type=float, default=1e-2)
+    # Opacity 5e-2 and SH DC 5e-3 (were 1e-2 and 2.5e-3): +1.4 to +4.5 dB at
+    # 500-15000 steps on all 8 NeRF-synthetic validation scenes, every scene
+    # up (bench/results/shortbudget/LOG.md). The slow opacity rate is what
+    # made PSNR fall from 500 to 1000 steps on ficus and mic (validation split).
+    ap.add_argument("--lr-opac", type=float, default=5e-2)
+    ap.add_argument("--lr-scales", type=float, default=5e-3)
+    ap.add_argument("--lr-scales-end", type=float, default=None,
+                    help="decay the scales LR exponentially to this by the last "
+                         "step; unset keeps it constant")
+    ap.add_argument("--lr-quats", type=float, default=1e-3)
+    ap.add_argument("--lr-sh-dc", type=float, default=5e-3,
+                    help="SH DC colour; bands 1-3 use this / --sh-lr-div")
+    ap.add_argument("--init-opacity", type=float, default=None,
+                    help="opacity every splat starts at; unset keeps logit -2 "
+                         "(0.119)")
+    ap.add_argument("--init-scale-mult", type=float, default=1.0,
+                    help="multiply every initial splat size by this")
+    ap.add_argument("--means-step", choices=["scene", "size"], default="scene",
+                    help="scene: one position rate for every splat; size: each "
+                         "splat's position step scaled by its size relative to "
+                         "the median, clamped to [0.1, 10]")
+    ap.add_argument("--late-lr-scale", type=float, default=1.0,
+                    help="multiply every LR by this after --late-lr-start")
+    ap.add_argument("--late-lr-start", type=float, default=0.85,
+                    help="fraction of the run after which --late-lr-scale applies")
     ap.add_argument("--sh-lr-div", type=float, default=20.0)
     ap.add_argument("--sh-warmup", type=int, default=1000,
                     help="steps per SH band; 0 disables warmup")

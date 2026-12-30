@@ -1,0 +1,10 @@
+  metal-gauss     500 b=30k    0.12 min        18.789 dB     27,857 splats
+  metal-gauss     700 b=30k    0.14 min        19.878 dB     27,269 splats
+  metal-gauss    1000 b=100k    0.24 min        22.597 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.43 min        24.555 dB    100,000 splats
+  metal-gauss    3000 b=100k    0.63 min        25.091 dB    100,000 splats
+  metal-gauss    4000 b=100k    0.86 min        25.478 dB    100,000 splats
+  metal-gauss    7000 b=100k    1.57 min        25.788 dB    100,000 splats
+  metal-gauss   15000 b=100k    3.75 min        25.934 dB    100,000 splats
+
+-> bench/results/sweep8_sb/drums_metal-gauss.json

@@ -30,6 +30,45 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "bench" / "results"
 
 
+def parse_value(s: str):
+    """A --set value as the trainer's argparse would type it.
+
+    Typed here because the runner compares what was requested with what the
+    trainer resolved: "0.025" requested against 0.025 resolved is equal as
+    strings, but "true" against True is not.
+    """
+    if s.lower() in ("true", "false"):
+        return s.lower() == "true"
+    for cast in (int, float):
+        try:
+            return cast(s)
+        except ValueError:
+            pass
+    return s
+
+
+# What the sweep itself sets to define the evaluation, and the flag that does it.
+# --set may not change these: the protocol records the flag, and a pair whose
+# arms were scored differently would still compare as one.
+SWEEP_OWNED = {"blender": "--data", "steps": "--steps", "max_resolution": "--resolution",
+               "eval_every": "--steps", "heldout_split": "--heldout-split"}
+
+
+def _settings(pairs: list[str]) -> dict:
+    """--set KEY=VALUE pairs as spec keys (dashes become underscores)."""
+    out = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            raise SystemExit(f"--set wants KEY=VALUE, got {pair!r}")
+        key = key.strip().lstrip("-").replace("-", "_")
+        if key in SWEEP_OWNED:
+            raise SystemExit(f"--set {key} would change what the sweep evaluates; "
+                             f"use the sweep's {SWEEP_OWNED[key]}")
+        out[key] = parse_value(value.strip())
+    return out
+
+
 def _write(out: Path, args, rows: list, t_all: float) -> tuple:
     """Write after every scene, not only at the end.
 
@@ -57,8 +96,9 @@ def _write(out: Path, args, rows: list, t_all: float) -> tuple:
                      "selective_adam_groups": args.selective_adam_groups or "default",
                      "selective_adam_steps": args.selective_adam_steps or "default",
                      "densify_weight": args.densify_weight or "default",
-                     "split": "official Blender train/test",
-                     "background": "white"},
+                     "split": f"official Blender train/{args.heldout_split}",
+                     "background": "white",
+                     "set": _settings(args.set)},
         "complete": len(per_scene) == len(args.scenes),
         "mean_psnr": mean, "per_scene_psnr": per_scene,
         "total_wall_s": round(total, 1), "scenes": rows, "rows": rows,
@@ -89,6 +129,12 @@ def main():
                     help="pass --selective-adam-steps to the trainer")
     ap.add_argument("--densify-weight", default=None,
                     help="pass --densify-weight to the trainer")
+    ap.add_argument("--heldout-split", choices=["test", "val"], default="test",
+                    help="pass --heldout-split to the trainer: val for choosing "
+                         "defaults, test for reporting")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="pass any trainer option, e.g. --set lr-opac=0.025; "
+                         "repeatable, recorded in the protocol")
     ap.add_argument("--repeats", type=int, default=1,
                     help="runs per scene; >1 for scenes near the noise floor")
     ap.add_argument("--out", default=None)
@@ -122,6 +168,8 @@ def main():
             spec["selective_adam_steps"] = args.selective_adam_steps
         if args.densify_weight is not None:
             spec["densify_weight"] = args.densify_weight
+        spec["heldout_split"] = args.heldout_split
+        spec.update(_settings(args.set))
 
         for rep_i in range(args.repeats):
             try:

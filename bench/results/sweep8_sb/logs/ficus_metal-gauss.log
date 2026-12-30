@@ -1,0 +1,10 @@
+  metal-gauss     500 b=30k    0.14 min        22.829 dB     27,857 splats
+  metal-gauss     700 b=30k    0.15 min        24.260 dB     27,269 splats
+  metal-gauss    1000 b=100k    0.26 min        29.181 dB    100,000 splats
+  metal-gauss    2000 b=100k    0.46 min        30.313 dB    100,000 splats
+  metal-gauss    3000 b=100k    0.67 min        32.498 dB    100,000 splats
+  metal-gauss    4000 b=100k    0.92 min        33.818 dB    100,000 splats
+  metal-gauss    7000 b=100k    1.63 min        34.302 dB    100,000 splats
+  metal-gauss   15000 b=100k    3.80 min        34.249 dB    100,000 splats
+
+-> bench/results/sweep8_sb/ficus_metal-gauss.json
