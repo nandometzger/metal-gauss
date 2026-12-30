@@ -1,0 +1,116 @@
+{
+  "scene": "data/nerf_synthetic/chair",
+  "resolution": 800,
+  "msplat_variant": "scaled",
+  "rows": [
+    {
+      "impl": "msplat",
+      "iters": 500,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 20.3,
+      "psnr": 15.4112,
+      "ssim": 0.85077,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      },
+      "measured_in": "fastend8"
+    },
+    {
+      "impl": "msplat",
+      "iters": 1000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 42.1,
+      "psnr": 20.0512,
+      "ssim": 0.86452,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      },
+      "measured_in": "fastend8"
+    },
+    {
+      "impl": "msplat",
+      "iters": 2000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 33.2,
+      "psnr": 22.4015,
+      "ssim": 0.9142,
+      "n_splats": 39914,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      },
+      "measured_in": "fastend8"
+    },
+    {
+      "impl": "msplat",
+      "iters": 4000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 76.6,
+      "psnr": 25.2625,
+      "ssim": 0.9485,
+      "n_splats": 75212,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 7000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 126.3,
+      "psnr": 27.2104,
+      "ssim": 0.95959,
+      "n_splats": 123161,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    },
+    {
+      "impl": "msplat",
+      "iters": 15000,
+      "msplat_variant": "scaled",
+      "ok": true,
+      "wall_s": 248.5,
+      "psnr": 27.9766,
+      "ssim": 0.96818,
+      "n_splats": 137417,
+      "build": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      }
+    }
+  ],
+  "machine": {
+    "torch": "2.13.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24,
+    "note": "stamped after the run, on the machine that ran it, on 2026-12-28"
+  },
+  "protocol": "the command bench/compare/sweep8.py issues for this (scene, implementation); one scene's implementations interleaved, order alternating by scene; GPU idle otherwise"
+}

@@ -140,8 +140,12 @@ def install_spirula() -> bool:
     # `cmake -S . -B build` on a Mac fails in CMakeDetermineCUDACompiler
     # looking for a CUDA toolkit that cannot exist here. The Vulkan backend is
     # the one that runs on MoltenVK, and is what the benchmarked build used.
+    # SS_WARNINGS_AS_ERRORS defaults to ON, so any new warning upstream stops
+    # the build: d147dab failed on unused variables that exist only without
+    # OpenMP, as with Apple clang. Warnings in its source are not ours to fix.
     if _run(["cmake", "-S", str(src), "-B", str(build),
-             "-DCMAKE_BUILD_TYPE=Release", "-DSS_BACKEND=vulkan"]).returncode:
+             "-DCMAKE_BUILD_TYPE=Release", "-DSS_BACKEND=vulkan",
+             "-DSS_WARNINGS_AS_ERRORS=OFF"]).returncode:
         print("    cmake configure failed. spirula needs the Vulkan SDK / "
               "MoltenVK; see bench/compare/STATUS.md")
         return False

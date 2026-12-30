@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.33 min        13.786 dB     10,548 splats
+  brush          1000 b= auto    0.62 min        16.645 dB     10,549 splats
+  brush          2000 b= auto    1.24 min        23.407 dB      3,668 splats
+  brush          4000 b= auto    2.51 min        27.216 dB      5,699 splats
+  brush          7000 b= auto    4.54 min        31.617 dB     12,643 splats
+  brush         15000 b= auto    9.89 min        34.227 dB     19,084 splats
+
+-> /tmp/sweep_comp/hotdog_brush.json.tmp

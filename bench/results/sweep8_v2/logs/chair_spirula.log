@@ -1,0 +1,8 @@
+  spirula    500    0.22 min        25.520 dB    100,000 splats
+  spirula   1000    0.41 min        26.707 dB    113,216 splats
+  spirula   2000    0.89 min        31.434 dB    152,063 splats
+  spirula   4000    2.32 min        34.426 dB    416,878 splats
+  spirula   7000    5.40 min        35.754 dB    999,999 splats
+  spirula  15000   21.51 min        36.285 dB    994,791 splats
+
+-> /tmp/sweep_spw/chair_spirula.json.tmp

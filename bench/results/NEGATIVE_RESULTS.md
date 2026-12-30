@@ -290,7 +290,10 @@ For contrast, on the same protocol: **metal-gauss 0.22 dB** worst case across tw
 scenes and six rungs, **Brush 0.74 dB** on lego. 
 
 spirula's spread is likewise scene-dependent, and measured on mic alone
-(stdev 0.079 dB over three runs) it looks far tighter than it is:
+(stdev 0.079 dB over three runs) it looks far tighter than it is. These runs
+trained it on the wrong background (black, against images composited over
+white; see docs/BENCHMARKS.md), so they describe that configuration, not
+spirula as it should be run:
 
 | spirula, 15000 it | spread |
 |---|---:|

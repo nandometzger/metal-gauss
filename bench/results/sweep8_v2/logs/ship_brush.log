@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.34 min         6.745 dB     10,533 splats
+  brush          1000 b= auto    0.62 min         8.520 dB     10,532 splats
+  brush          2000 b= auto    1.24 min        14.074 dB      2,388 splats
+  brush          4000 b= auto    2.56 min        17.349 dB      3,072 splats
+  brush          7000 b= auto    4.49 min        19.593 dB      5,731 splats
+  brush         15000 b= auto   10.13 min        24.597 dB     19,935 splats
+
+-> /tmp/sweep_comp/ship_brush.json.tmp

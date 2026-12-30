@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.03 min        17.973 dB     55,254 splats
+  msplat         7000 b= auto    1.74 min        17.904 dB     71,620 splats
+  msplat        15000 b= auto    3.72 min        18.154 dB     72,767 splats
+
+-> /tmp/sweep_dec/ficus_msplat-scaled.json.tmp

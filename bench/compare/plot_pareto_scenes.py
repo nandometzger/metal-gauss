@@ -52,7 +52,7 @@ L, R, T, B = 62, 150, 30, 52
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8"))
+    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8_v2"))
     ap.add_argument("--scenes", nargs="*", default=SCENES,
                     help="subset to average over; one scene renders that "
                          "scene's own front")

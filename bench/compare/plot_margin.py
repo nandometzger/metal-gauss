@@ -32,7 +32,7 @@ L, R, T, B = 168, 168, 52, 46
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8"))
+    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8_v2"))
     ap.add_argument("--out", default=str(ROOT / "bench/results/margin_forest.svg"))
     a = ap.parse_args()
     root = Path(a.sweep)

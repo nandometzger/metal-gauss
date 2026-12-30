@@ -388,3 +388,80 @@ def test_export_tag_has_no_variant_suffix_for_non_msplat():
     the `budget: 300000` mistake of recording a setting that had no effect."""
     from bench.compare.pareto import export_tag
     assert "stock" not in export_tag("lego", "brush", 7000, msplat_stock=True)
+
+
+# --------------------------------------------------------------------------
+# spirula's run folder. Its December builds moved the model from
+# step-NNNNNNNNN.ckpt/splat.ply to <name>/<name>.ply with the step count in
+# run.json, and a runner that only knew the old layout reported every finished
+# run as FAILED. Both layouts are read, and the step count still comes from
+# what spirula wrote rather than from the flag.
+# --------------------------------------------------------------------------
+
+def test_spirula_output_is_found_in_the_checkpoint_layout(tmp_path):
+    from bench.compare.run_spirula import find_output
+    ckpt = tmp_path / "lego_500" / "step-000000500.ckpt"
+    ckpt.mkdir(parents=True)
+    (ckpt / "splat.ply").write_bytes(b"")
+    assert find_output(tmp_path / "lego_500") == (ckpt / "splat.ply", 500)
+
+
+def test_spirula_output_is_found_in_the_run_json_layout(tmp_path):
+    from bench.compare.run_spirula import find_output
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "lego_500.ply").write_bytes(b"")
+    (run / "run.json").write_text(json.dumps({"status": "completed", "final_step": 480}))
+    assert find_output(run) == (run / "lego_500.ply", 480)
+
+
+def test_spirula_output_is_missing_when_no_model_was_written(tmp_path):
+    from bench.compare.run_spirula import find_output
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "run.json").write_text(json.dumps({"status": "failed", "final_step": 0}))
+    assert find_output(run) is None
+
+
+# --------------------------------------------------------------------------
+# blender_to_nerfstudio.py composites every image over WHITE and writes RGB,
+# and score_ply.py scores over white. spirula's default background is black, so
+# it had to paint the white backdrop with splats: ~38 dB on the training views,
+# 21 dB on ficus's test views. The runner has to say which background the
+# images were composited onto.
+# --------------------------------------------------------------------------
+
+def test_spirula_trains_on_the_white_background_its_images_were_composited_onto():
+    from bench.compare.run_spirula import train_cmd
+    cmd = train_cmd(data="/d", iters=500, preset="synthetic", outdir="/o", name="lego_500")
+    i = cmd.index("--background-mode")
+    assert cmd[i + 1] == "color"
+    j = cmd.index("--background-color")
+    assert cmd[j + 1:j + 4] == ["1", "1", "1"]
+
+
+def test_spirula_command_still_disables_the_viewer_and_names_its_run():
+    from bench.compare.run_spirula import train_cmd
+    cmd = train_cmd(data="/d", iters=500, preset="synthetic", outdir="/o", name="lego_500")
+    assert cmd[cmd.index("--disable-viewer") + 1] == "1"
+    assert cmd[cmd.index("--num-iterations") + 1] == "500"
+    assert cmd[cmd.index("--output-dir-name") + 1] == "lego_500"
+
+
+# The version label came from config.json, which December builds no longer
+# write it to, so every December row was labelled with the August default.
+def test_spirula_version_is_read_from_the_run_it_labels(tmp_path):
+    from bench.compare.run_spirula import run_version
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "config.json").write_text(json.dumps({"preset": "synthetic"}))
+    (run / "run.json").write_text(json.dumps({"spirula_version": "2026.12.15 (d147dab)"}))
+    assert run_version(run) == "2026.12.15 (d147dab)"
+
+
+def test_spirula_version_is_unknown_rather_than_guessed(tmp_path):
+    from bench.compare.run_spirula import run_version
+    run = tmp_path / "lego_500"
+    run.mkdir()
+    (run / "config.json").write_text(json.dumps({"preset": "synthetic"}))
+    assert run_version(run) is None

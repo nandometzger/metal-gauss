@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.35 min        17.678 dB     10,532 splats
+  brush          1000 b= auto    0.63 min        18.730 dB     10,531 splats
+  brush          2000 b= auto    1.24 min        21.946 dB      4,212 splats
+  brush          4000 b= auto    2.47 min        25.010 dB      5,420 splats
+  brush          7000 b= auto    4.37 min        28.151 dB     13,848 splats
+  brush         15000 b= auto    9.85 min        31.633 dB     43,338 splats
+
+-> /tmp/sweep_comp/chair_brush.json.tmp

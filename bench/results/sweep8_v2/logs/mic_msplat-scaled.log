@@ -1,0 +1,5 @@
+  msplat         4000 b= auto    1.45 min        22.303 dB     84,636 splats
+  msplat         7000 b= auto    2.67 min        22.119 dB    105,874 splats
+  msplat        15000 b= auto    4.50 min        22.965 dB    124,069 splats
+
+-> /tmp/sweep_dec/mic_msplat-scaled.json.tmp

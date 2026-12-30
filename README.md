@@ -19,12 +19,13 @@ Train a 3D Gaussian Splatting scene on your Mac's GPU, look at it in your browse
 of it, and shrink it for the web. The kernels are Metal compute shaders compiled at runtime, so
 `pip install` is the whole setup: no CUDA, no Xcode, nothing to build by hand.
 
-On the 8 NeRF-synthetic scenes it reaches the best quality at every time budget from 30 seconds to
-30 minutes, against the other Apple Silicon trainers: msplat, Brush and spirula-studio.
+On the 8 NeRF-synthetic scenes it is second of the four Apple Silicon trainers measured, at every
+time budget from 30 seconds to 30 minutes: behind spirula-studio, ahead of msplat and Brush.
 
 ![Four trainers converging side by side on lego](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
 
-*Four trainers, same starting point, each given the same ~390 s on lego.*
+*Four trainers, same starting point, each given the same ~390 s on lego. The spirula panel was
+recorded before the background fix described below and understates it.*
 
 ## 📦 Install
 
@@ -84,12 +85,12 @@ NeRF-synthetic scenes, the same starting point for every trainer, and one evalua
 <!-- BEGIN:budget -->
 | you have | metal-gauss | msplat | Brush | spirula |
 |---|---:|---:|---:|---:|
-| 30 s | **21.6** | 19.9 | 12.8 | 13.8 |
-| 1 min | **24.7** | 20.8 | 14.4 | 15.1 |
-| 3 min | **29.8** | 22.1 | 18.4 | 17.4 |
-| 6 min | **31.3** | 22.3 | 23.4 | 19.6 |
-| 15 min | **31.9** | 22.4 | 26.9 | 22.1 |
-| 30 min | **31.9** | 22.4 | 26.9 | 28.5 |
+| 30 s | 23.9 | 19.8 | 13.3 | **26.0** |
+| 1 min | 26.6 | 21.5 | 15.0 | **28.8** |
+| 3 min | 30.3 | 21.9 | 21.2 | **31.8** |
+| 6 min | 31.9 | 22.8 | 23.7 | **32.4** |
+| 15 min | 31.9 | 22.8 | 26.9 | **33.0** |
+| 30 min | 31.9 | 22.8 | 26.9 | **33.5** |
 
 *Best 8-scene-mean PSNR reachable without exceeding each budget; msplat takes its better variant at each point. Em dash means the implementation produces nothing within that budget on all 8 scenes. Full per-rung ladder in [docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md).*
 <!-- END:budget -->
@@ -103,9 +104,12 @@ Good to know before reading too much into it:
 
 - One machine, a fanless Apple M5 MacBook Air with 24 GB, with nothing else running. The same
   2,000-step run took 57–68 s on an idle machine and 74–96 s with a browser open.
-- The table is from an older sweep: metal-gauss measured in September, the others in August.
-  Re-run on one day in December, metal-gauss leads msplat by 3.7 dB at 30 s and 4.9 dB at
-  1 min, up from 1.7 and 3.9 dB here.
+- Measured on 27–28 December 2026: metal-gauss 2432bb2, msplat 1.1.4, Brush v0.3.0 and
+  spirula-studio d147dab.
+- Earlier versions of this table had metal-gauss ahead at every budget. They were wrong about
+  spirula: our harness trained it on a black background against images composited over white,
+  which cost it 3–14 dB per scene. Details in
+  [docs/BENCHMARKS.md](https://github.com/nandometzger/metal-gauss/blob/main/docs/BENCHMARKS.md#spirula-studio).
 - msplat is 1.3–1.8× faster per step. metal-gauss still reaches better quality in the same time.
 - These are 7k-step numbers, not comparable to published 30k-step results.
 

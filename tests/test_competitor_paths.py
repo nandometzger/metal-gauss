@@ -72,3 +72,25 @@ def test_check_reports_the_recorded_version(third_party, capsys):
     assert sc.check() == 2
     out = capsys.readouterr().out
     assert "1.1.4" in out
+
+
+def test_spirula_is_configured_so_upstream_warnings_do_not_stop_the_build(third_party, monkeypatch):
+    """spirula builds with -Werror by default, and its d147dab (2026-12-27) had
+    four unused `threads` variables that only exist without OpenMP, which is
+    the Apple clang case. The flag changes no generated code, only whether a
+    warning in someone else's source stops the benchmark setup."""
+    (third_party / "spirula-studio").mkdir(parents=True)
+    calls = []
+
+    class Done:
+        returncode, stdout = 1, ""
+
+    def fake_run(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        return Done()
+
+    monkeypatch.setattr(sc, "_run", fake_run)
+    sc.install_spirula()
+    configure = next(c for c in calls if c[0] == "cmake" and "-S" in c)
+    assert "-DSS_WARNINGS_AS_ERRORS=OFF" in configure
+    assert "-DSS_BACKEND=vulkan" in configure

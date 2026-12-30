@@ -1,0 +1,8 @@
+  spirula    500    0.20 min        26.058 dB    100,000 splats
+  spirula   1000    0.40 min        27.747 dB    109,810 splats
+  spirula   2000    0.93 min        31.514 dB    133,617 splats
+  spirula   4000    2.26 min        33.126 dB    359,078 splats
+  spirula   7000    5.32 min        33.956 dB  1,000,000 splats
+  spirula  15000   16.15 min        34.525 dB    999,965 splats
+
+-> /tmp/sweep_spw/ficus_spirula.json.tmp

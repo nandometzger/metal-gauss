@@ -1,0 +1,127 @@
+{
+  "scene": "data/nerf_synthetic/materials",
+  "resolution": 800,
+  "preset": "synthetic",
+  "binary": "~/third_party/spirula-studio/build/spirula",
+  "spirula_version": "2026.12.15 (d147dab)",
+  "rows": [
+    {
+      "impl": "spirula",
+      "iters": 500,
+      "resolved_steps": 500,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 13.4,
+      "psnr": 21.9873,
+      "ssim": 0.86146,
+      "lpips": null,
+      "n_splats": 100000,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    {
+      "impl": "spirula",
+      "iters": 1000,
+      "resolved_steps": 1000,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 21.1,
+      "psnr": 23.1958,
+      "ssim": 0.89259,
+      "lpips": null,
+      "n_splats": 111944,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    {
+      "impl": "spirula",
+      "iters": 2000,
+      "resolved_steps": 2000,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 44.8,
+      "psnr": 26.2248,
+      "ssim": 0.93591,
+      "lpips": null,
+      "n_splats": 146293,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    {
+      "impl": "spirula",
+      "iters": 4000,
+      "resolved_steps": 4000,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 112.3,
+      "psnr": 28.1513,
+      "ssim": 0.95254,
+      "lpips": null,
+      "n_splats": 401951,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    {
+      "impl": "spirula",
+      "iters": 7000,
+      "resolved_steps": 7000,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 390.9,
+      "psnr": 29.2417,
+      "ssim": 0.9592,
+      "lpips": null,
+      "n_splats": 1000000,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    {
+      "impl": "spirula",
+      "iters": 15000,
+      "resolved_steps": 15000,
+      "preset": "synthetic",
+      "ok": true,
+      "wall_s": 1128.1,
+      "psnr": 30.0182,
+      "ssim": 0.96222,
+      "lpips": null,
+      "n_splats": 999978,
+      "build": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    }
+  ],
+  "machine": {
+    "torch": "2.13.0",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24,
+    "note": "stamped after the run, on the machine that ran it, on 2026-12-28"
+  },
+  "protocol": "the command bench/compare/sweep8.py issues for this (scene, implementation) at 02f207c (white background), run alone after the other implementations, 2026-12-28 19:36-23:53, scenes in order; GPU idle otherwise"
+}

@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.23 min        14.165 dB     10,525 splats
+  brush          1000 b= auto    0.41 min        14.970 dB     10,515 splats
+  brush          2000 b= auto    0.97 min        16.852 dB      1,574 splats
+  brush          4000 b= auto    2.34 min        17.646 dB      2,905 splats
+  brush          7000 b= auto    3.98 min        19.448 dB      5,511 splats
+  brush         15000 b= auto    8.82 min        20.510 dB     14,215 splats
+
+-> /tmp/sweep_spw/mic_brush.json.tmp

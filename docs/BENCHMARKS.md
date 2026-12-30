@@ -28,10 +28,15 @@ Measured on one machine: **Apple M5, 24 GB, macOS 26**. Every number traces to a
 
 ## Who dominates whom
 
-Domination (faster **and** better) on PSNR / on PSNR+SSIM:
+Points of each competitor that metal-gauss dominates (faster **and** better), on PSNR / on
+PSNR+SSIM:
 [Brush](https://github.com/ArthurBrussee/brush) **48/48 · 48/48**,
-[spirula-studio](https://github.com/harry7557558/spirula-studio) **45/48 · 41/48**,
-[msplat](https://github.com/rayanht/msplat) **66/96 · 50/96**.
+[msplat](https://github.com/rayanht/msplat) **70/96 · 60/96**,
+[spirula-studio](https://github.com/harry7557558/spirula-studio) **4/48 · 2/48**.
+
+**spirula-studio is ahead of metal-gauss at every budget.** Earlier versions of this page had it
+dominated at 45/48. Those runs trained it on the wrong background; see
+[spirula-studio](#spirula-studio).
 
 ## Watch it converge
 
@@ -47,7 +52,8 @@ Four trainers, same seed cloud, each given the **same ~390 s**, running however 
 | msplat (19 k it) | 23.33 | **7.9 s** | 58.5 s | — |
 
 lego, panel at 400 px, metrics over 20 held-out views at 800 px. Build the interactive version with
-`python bench/compare/build_timelapse_page.py`.
+`python bench/compare/build_timelapse_page.py`. **spirula's panel and row predate its background
+fix and understate it;** they are to be re-recorded.
 
 ## Apple-Silicon head-to-head
 
@@ -79,8 +85,8 @@ comes from coarse-to-fine plus kernel work, not from the capacity fix — this r
 600 k deliberately so the two rows stay comparable.
 
 The msplat and splat-apple tables that stood here were produced under the harness bug below and
-are quarantined rather than reprinted; the **Pareto front at the top of this README is the
-current, provenanced comparison**. What those measurements did establish, and what still holds:
+are quarantined rather than reprinted; the **8-scene comparison in the README is the
+current, provenanced one**. What those measurements did establish, and what still holds:
 
 - **msplat's speed is largely its progressive resolution schedule** (full resolution only after
   iteration 6 000), and that schedule is a real technique rather than a benchmark artifact —
@@ -97,36 +103,38 @@ current, provenanced comparison**. What those measurements did establish, and wh
 
 ![Paired per-scene margin with 95% confidence intervals](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/bench/results/margin_forest.svg)
 
-Paired per scene, because every implementation ran the same 8 scenes. One interval crosses zero:
-our quality margin over spirula at 15 k is not resolved by 8 scenes, though the wall-clock margin
-there (6.0 min vs 28.4) is not in question.
+Paired per scene, because every implementation ran the same 8 scenes. No interval crosses zero.
+spirula-studio is ahead on every scene at every rung shown. At 15 k it also takes 19.2 min against
+our 4.4, but the budget table shows it ahead at equal time too. metal-gauss is ahead of Brush and
+msplat on every scene.
 
 These are the numbers behind the plot.
 
 <!-- BEGIN:margin -->
 | vs | iters | mean Δ | 95% CI | scenes won |
 |---|---:|---:|---|---:|
-| spirula-studio | 500 | +7.78 dB | [+6.29, +9.27] | 8/8 |
-| spirula-studio | 7,000 | +8.43 dB | [+5.47, +11.39] | 8/8 |
-| spirula-studio | 15,000 | +2.65 dB | **[-0.13, +5.44]** — includes 0 | 7/8 |
-| Brush | 500 | +8.70 dB | [+6.12, +11.29] | 8/8 |
-| Brush | 7,000 | +6.68 dB | [+4.26, +9.11] | 8/8 |
-| Brush | 15,000 | +4.93 dB | [+1.99, +7.87] | 8/8 |
-| msplat | 500 | +8.01 dB | [+6.44, +9.58] | 8/8 |
-| msplat | 7,000 | +8.27 dB | [+5.45, +11.09] | 8/8 |
-| msplat | 15,000 | +10.28 dB | [+7.58, +12.97] | 8/8 |
+| spirula-studio | 500 | -3.12 dB | [-3.79, -2.45] | 0/8 |
+| spirula-studio | 7,000 | -2.65 dB | [-4.15, -1.16] | 0/8 |
+| spirula-studio | 15,000 | -1.57 dB | [-2.76, -0.37] | 0/8 |
+| Brush | 500 | +8.71 dB | [+6.14, +11.28] | 8/8 |
+| Brush | 7,000 | +6.64 dB | [+4.02, +9.26] | 8/8 |
+| Brush | 15,000 | +4.99 dB | [+1.96, +8.03] | 8/8 |
+| msplat | 500 | +8.01 dB | [+6.46, +9.56] | 8/8 |
+| msplat | 7,000 | +8.40 dB | [+5.95, +10.85] | 8/8 |
+| msplat | 15,000 | +9.35 dB | [+7.04, +11.66] | 8/8 |
 
 *Per-scene difference across all 8 scenes, 95% CI from Student-t (df 7). A CI containing zero means the quality margin at that point is not resolved by 8 scenes, whatever the mean says.*
 <!-- END:margin -->
 
 ## The short budgets, re-measured
 
-The README's budget table comes from an earlier sweep: its metal-gauss rows were measured on
-2026-09-05, its msplat rows in August. On 2026-12-27 the rungs that can finish
-inside a minute were run again, for metal-gauss and both msplat variants, on one machine on one
-day, with the three implementations interleaved within each scene. That is 500, 1 000 and
-2 000 steps for metal-gauss and scaled msplat, plus stock msplat's 4 000 and 7 000. Brush and
-spirula were not re-run; at these budgets they trail by 7 dB or more.
+The README's budget table used to come from an older sweep: metal-gauss measured on 2026-09-05,
+msplat in August. As a first check, on 2026-12-27 the rungs that can finish inside a minute were
+run again for metal-gauss and both msplat variants, on one machine on one day, with the three
+implementations interleaved within each scene. That is 500, 1 000 and 2 000 steps for metal-gauss
+and scaled msplat, plus stock msplat's 4 000 and 7 000; Brush and spirula were not part of it. The
+full re-run behind the README table now supersedes it, and its msplat short rungs are these rows.
+This section stays as the record of that check.
 
 <!-- BEGIN:fastend -->
 | you have | metal-gauss | msplat | margin | scenes metal-gauss wins |
@@ -136,7 +144,7 @@ spirula were not re-run; at these budgets they trail by 7 dB or more.
 | 45 s | 24.8 (23.5) | 20.7 (20.2) | +4.1 dB | 7/8 |
 | 1 min | 26.3 (24.7) | 21.5 (20.8) | +4.9 dB | 8/8 |
 
-*Best 8-scene-mean PSNR within each budget, msplat taking its better variant; the README table's number for the same budget in brackets (metal-gauss measured 2026-09-05, msplat in August). Every metal-gauss and msplat rung that can finish inside a minute, re-run on one machine on one day: Apple M5 (Mac17,3, 24 GB), macOS 27.0.1, torch 2.13.0; msplat 1.1.4. From `bench/results/fastend8/`.*
+*Best 8-scene-mean PSNR within each budget, msplat taking its better variant; the older sweep's number for the same budget in brackets (metal-gauss measured 2026-09-05, msplat in August). Every metal-gauss and msplat rung that can finish inside a minute, re-run on one machine on one day: Apple M5 (Mac17,3, 24 GB), macOS 27.0.1, torch 2.13.0; msplat 1.1.4. From `bench/results/fastend8/`.*
 <!-- END:fastend -->
 
 What changed:
@@ -165,38 +173,38 @@ Every implementation at every rung, sorted by wall-clock. The README carries the
 <!-- BEGIN:pareto-scenes -->
 | implementation | iters | wall (8-scene mean) | PSNR | SSIM |
 |---|---:|---:|---:|---:|
-| msplat (stock) | 500 | 0.10 min | 12.06 | 0.7986 |
-| msplat (stock) | 2,000 | 0.15 min | 19.65 | 0.8537 |
-| msplat (stock) | 1,000 | 0.16 min | 13.50 | 0.8108 |
-| metal-gauss | 500 | 0.23 min | 21.55 | 0.8501 |
-| msplat (stock) | 4,000 | 0.34 min | 19.13 | 0.8754 |
-| spirula-studio | 500 | 0.34 min | 13.77 | 0.8167 |
-| brush | 500 | 0.43 min | 12.85 | 0.7967 |
-| msplat (scaled) | 500 | 0.44 min | 13.54 | 0.8113 |
-| metal-gauss | 1,000 | 0.60 min | 22.76 | 0.8842 |
-| spirula-studio | 1,000 | 0.61 min | 15.12 | 0.8328 |
-| msplat (scaled) | 2,000 | 0.73 min | 18.26 | 0.8690 |
-| brush | 1,000 | 0.79 min | 14.35 | 0.8042 |
-| msplat (scaled) | 1,000 | 0.88 min | 17.53 | 0.8330 |
-| msplat (stock) | 7,000 | 0.90 min | 21.19 | 0.9067 |
-| metal-gauss | 2,000 | 1.04 min | 26.31 | 0.9206 |
-| spirula-studio | 2,000 | 1.32 min | 17.36 | 0.8665 |
-| brush | 2,000 | 1.58 min | 18.44 | 0.8340 |
-| msplat (scaled) | 4,000 | 1.59 min | 20.22 | 0.8977 |
-| metal-gauss | 4,000 | 1.82 min | 28.82 | 0.9440 |
-| msplat (scaled) | 7,000 | 2.74 min | 20.60 | 0.9021 |
-| metal-gauss | 7,000 | 2.82 min | 30.38 | 0.9547 |
-| brush | 4,000 | 3.19 min | 21.37 | 0.8677 |
-| spirula-studio | 4,000 | 3.60 min | 19.60 | 0.8973 |
-| msplat (stock) | 15,000 | 4.14 min | 20.58 | 0.9084 |
-| brush | 7,000 | 5.67 min | 23.70 | 0.8979 |
-| msplat (scaled) | 15,000 | 5.78 min | 21.04 | 0.9084 |
-| metal-gauss | 15,000 | 5.93 min | 31.87 | 0.9639 |
-| spirula-studio | 7,000 | 9.78 min | 21.95 | 0.9082 |
-| brush | 15,000 | 12.57 min | 26.94 | 0.9358 |
-| spirula-studio | 15,000 | 28.38 min | 29.22 | 0.9506 |
+| msplat (stock) | 500 | 0.07 min | 12.07 | 0.7987 |
+| msplat (stock) | 2,000 | 0.12 min | 19.47 | 0.8542 |
+| msplat (stock) | 1,000 | 0.12 min | 13.58 | 0.8113 |
+| metal-gauss | 500 | 0.15 min | 21.55 | 0.8501 |
+| spirula-studio | 500 | 0.23 min | 24.67 | 0.8826 |
+| msplat (stock) | 4,000 | 0.27 min | 19.08 | 0.8743 |
+| brush | 500 | 0.32 min | 12.84 | 0.7967 |
+| msplat (scaled) | 500 | 0.35 min | 13.54 | 0.8113 |
+| metal-gauss | 1,000 | 0.37 min | 22.82 | 0.8847 |
+| spirula-studio | 1,000 | 0.44 min | 26.25 | 0.9095 |
+| brush | 1,000 | 0.57 min | 14.30 | 0.8043 |
+| msplat (scaled) | 2,000 | 0.59 min | 18.22 | 0.8691 |
+| metal-gauss | 2,000 | 0.63 min | 26.33 | 0.9209 |
+| msplat (scaled) | 1,000 | 0.71 min | 17.58 | 0.8331 |
+| msplat (stock) | 7,000 | 0.72 min | 21.46 | 0.9087 |
+| spirula-studio | 2,000 | 0.91 min | 29.79 | 0.9504 |
+| metal-gauss | 4,000 | 1.13 min | 28.80 | 0.9441 |
+| brush | 2,000 | 1.15 min | 18.36 | 0.8335 |
+| msplat (scaled) | 4,000 | 1.27 min | 19.98 | 0.8972 |
+| metal-gauss | 7,000 | 1.86 min | 30.32 | 0.9547 |
+| msplat (scaled) | 7,000 | 2.22 min | 20.26 | 0.8991 |
+| brush | 4,000 | 2.45 min | 21.21 | 0.8647 |
+| spirula-studio | 4,000 | 2.47 min | 31.94 | 0.9653 |
+| msplat (stock) | 15,000 | 3.16 min | 21.38 | 0.9179 |
+| brush | 7,000 | 4.31 min | 23.68 | 0.8976 |
+| metal-gauss | 15,000 | 4.42 min | 31.93 | 0.9642 |
+| msplat (scaled) | 15,000 | 4.49 min | 21.50 | 0.9088 |
+| spirula-studio | 7,000 | 6.12 min | 32.97 | 0.9697 |
+| brush | 15,000 | 9.66 min | 26.93 | 0.9363 |
+| spirula-studio | 15,000 | 19.16 min | 33.49 | 0.9705 |
 
-*All 8 NeRF-synthetic scenes, official 200-view test split, one evaluator, identical seed point cloud per scene, strictly sequential. metal-gauss dominates (faster **and** better on PSNR / on PSNR **and** SSIM): **48/48** / **48/48** of Brush, **47/48** / **45/48** of spirula-studio, **68/96** / **51/96** of msplat (both variants). Single runs per cell; noise floors differ per implementation AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, spirula 0.15-1.27, Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative only.*
+*All 8 NeRF-synthetic scenes, official 200-view test split, one evaluator, identical seed point cloud per scene, strictly sequential. metal-gauss dominates (faster **and** better on PSNR / on PSNR **and** SSIM): **48/48** / **48/48** of Brush, **4/48** / **2/48** of spirula-studio, **70/96** / **60/96** of msplat (both variants). Single runs per cell; noise floors differ per implementation AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative only. spirula's (0.15-1.27) was measured before its background fix and has not been measured again.*
 <!-- END:pareto-scenes -->
 
 ## lego, as a worked example
@@ -255,27 +263,25 @@ as metal-gauss and msplat — verified byte-identical by SHA-256, not assumed.
 | 7,000 | 10.02 min | 27.63 | 0.9524 | 0.0496 | 15,000 it — 6.11 min |
 | 15,000 | 30.20 min | 32.05 | 0.9703 | 0.0199 | **holds the front** |
 
-*spirula-studio 2026.8.28, `synthetic` preset, shipped defaults (1M splat cap), same seed point cloud, one evaluator on the official 200-view test split. **Single runs on one scene, superseded by the 8-scene front in the README.** Kept because it is the only table here carrying LPIPS. Read its 'holds the front' rows with the correction above in mind: repeating lego gives spirula 33.02 and 31.74 (1.27 dB spread), and the remaining gap is our 100k capacity default rather than its method. Dominated at **6/6** on PSNR, **4/6** on PSNR+SSIM+LPIPS.*
+*spirula-studio 2026.8.28, `synthetic` preset, shipped defaults (1M splat cap), same seed point cloud, one evaluator on the official 200-view test split. **Trained on a black background against images composited over white. The same mistake cost the December build 3.3-13.5 dB per scene at 15,000 steps (see below). These numbers understate it and are kept only as the record of what was published.** Dominated at **6/6** on PSNR, **4/6** on PSNR+SSIM+LPIPS.*
 <!-- END:spirula -->
 
-**It is the strongest competitor measured here.** Across all 8 scenes it averages 29.22 dB at
-15 000 iterations, ahead of Brush's 26.94, and is dominated at 45/48 points on PSNR and 41/48 once
-SSIM must hold too. It spends **28.4 min against our 6.0**.
+**It is the strongest trainer measured here, metal-gauss included.** Configured correctly, it
+averages 33.49 dB over the 8 scenes at 15 000 iterations against our 31.93, and it leads at every
+budget in the README table, from 30 s (26.0 dB against 23.9) to 30 min. metal-gauss dominates 4 of
+its 48 points on PSNR and 2 of 48 once SSIM must hold too. Its 15 000-step run takes 19.2 min
+against our 4.4.
 
-**It briefly appeared to beat us, and the correction is instructive.** On the single-scene lego
-ladder it scored 32.05 dB / SSIM 0.9703 / LPIPS 0.0199 against our 33.01 / 0.9694 / 0.0258 — winning
-SSIM and LPIPS. Two things dissolved that:
+**Earlier versions of this page concluded that spirula does not reconstruct better. That was
+wrong.** They explained away its wins on lego by its scene-dependent noise floor and by our 100 k
+capacity default; matched to 1 M splats, an earlier metal-gauss scored 35.41 on mic and 35.72 on
+lego. The real cause was our harness, which trained spirula on a black background against images
+composited over white (the fourth trap below). Configured correctly, spirula scores 36.41 on mic
+and 36.20 on lego at 15 000 steps. It does use a 1 M splat cap where `auto_budget` gives us 100 k,
+and that remains a real difference in what the two defaults buy. It no longer explains the gap.
 
-- **Its noise floor is scene-dependent.** Repeating lego gives 33.02 and 31.74, a 1.27 dB spread,
-  while mic repeats to 0.079 dB over three runs. The lego "tie" was a high draw; we average ahead.
-- **The remaining gap was our capacity default, not its method.** It grows to a 1 M splat cap where
-  `auto_budget` gives us 100 k. Matched to 1 M we score 35.41 on mic against its 35.53, and **35.72
-  on lego — 2.7 dB above its best** — in slightly less wall-clock.
-
-So spirula does not reconstruct better; it buys quality with 10× the splats and ~5× the time. That
-is a legitimate trade and our default declines it deliberately.
-
-Three configuration traps, each of which would have produced a wrong number:
+Four configuration traps. The first three were caught before they produced a number; the fourth
+was not:
 
 - **`--keep-viewer-alive` defaults to 1.** The process serves an HTTP viewer forever after
   training ends, so a naive wall-clock measures the viewer rather than the run. `--disable-viewer 1`
@@ -286,15 +292,22 @@ Three configuration traps, each of which would have produced a wrong number:
 - **The `synthetic` preset is the correct one for NeRF-synthetic** — it disables the bilateral grid
   and per-pixel ISP, which exist for real captures. Running the generic preset here would benchmark
   a misconfiguration, the same reasoning that made us scale msplat's schedules.
+- **Its background defaults to black.** Our Nerfstudio staging composites every image over white,
+  and the evaluator renders over white, so spirula had to paint the white backdrop with splats.
+  That fits the training views (about 38 dB on ficus) and fails on the test views (21 dB). Every
+  spirula row before December 2026 was trained this way. `run_spirula.py` now passes
+  `--background-mode color --background-color 1 1 1`. At 15 000 steps that is worth **+3.3 to
+  +13.5 dB per scene (mean +7.2)** and makes the run 1.3–2.0× faster.
 
-Two checks that came back clean, recorded because their failure modes have bitten this repo before:
+Two further checks, recorded because their failure modes have bitten this repo before:
 
 - **Coordinate frame verified by geometry, not by score** — splats centre on the origin
   (0, −0.01, 0) with radius median 1.40. No `--keep-crs` equivalent is needed, unlike msplat.
-- **Background convention is irrelevant to its score.** It trains with `background-mode black`
-  against white-background images, which is what made Brush score below a constant image. Rendered
-  over white it scores 31.72 dB and over black 31.71 — a 0.01 dB difference, because it paints its
-  own background opaquely. Our white-background evaluation does not penalise it.
+- **Background convention: this check passed, but it checked the wrong thing.** A model trained
+  on black against white images scored 31.72 dB rendered over white and 31.71 over black, because
+  it paints its own background opaquely. That showed the evaluator does not penalise it. It did not
+  show that training was fair: painting the backdrop is the cost, and it is paid during training
+  (the fourth trap above).
 
 In its favour, and worth stating plainly: its parser **throws** when the seed cloud is missing in
 trainer mode rather than silently random-initialising, and its schedules already scale to
@@ -460,8 +473,8 @@ upper bound — use it to compare phases, not to predict wall-clock.
   SH of only the gaussians the view sees. **−21 % wall** on room1 at 600 k splats, neutral on
   NeRF-synthetic (+0.03 dB, same speed). Skipping geometry too cost 0.86 dB; see
   [NEGATIVE_RESULTS](https://github.com/nandometzger/metal-gauss/blob/main/bench/results/NEGATIVE_RESULTS.md).
-- Run-to-run noise floors: ours **0.19 dB**, Brush **0.74**, spirula **0.15–1.27**, msplat **3.35**
-  (no seed flag).
+- Run-to-run noise floors: ours **0.19 dB**, Brush **0.74**, msplat **3.35** (no seed flag).
+  spirula's **0.15–1.27** was measured before its background fix and has not been measured again.
 - `--budget` at 1 M splats: **+2.75 dB** lego, **+1.40** mic, **−0.20** ship, all at ~5× the time.
 - Mip-NeRF 360, all 9 real scenes at 7 k steps and 1 M splats: **26.33 dB, +0.73 over 3DGS at the
   same 7 k** (8 of 9 scenes ahead). That is quality per step; on time, 9.3 min against the paper's

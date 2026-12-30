@@ -1,0 +1,8 @@
+  brush           500 b= auto    0.32 min        11.939 dB     10,538 splats
+  brush          1000 b= auto    0.42 min        14.459 dB     10,538 splats
+  brush          2000 b= auto    0.87 min        18.016 dB      3,120 splats
+  brush          4000 b= auto    2.47 min        22.499 dB      5,978 splats
+  brush          7000 b= auto    4.42 min        24.929 dB     14,436 splats
+  brush         15000 b= auto   10.29 min        29.449 dB     46,576 splats
+
+-> /tmp/sweep_comp/lego_brush.json.tmp
