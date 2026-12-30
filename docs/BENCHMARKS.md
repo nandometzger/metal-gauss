@@ -354,7 +354,7 @@ wrong.** They explained away its wins on lego by its scene-dependent noise floor
 capacity default; matched to 1 M splats, an earlier metal-gauss scored 35.41 on mic and 35.72 on
 lego. The real cause was our harness, which trained spirula on a black background against images
 composited over white (the fourth trap below). Configured correctly, spirula scores 36.41 on mic
-and 36.20 on lego at 15 000 steps. It does use a 1 M splat cap where `auto_budget` gives us 100 k,
+and 36.20 on lego at 15 000 steps. It does use a 1 M splat cap where `auto_budget` gave us 100 k at the time,
 and that remains a real difference in what the two defaults buy. It no longer explains the gap.
 
 Four configuration traps. The first three were caught before they produced a number; the fourth

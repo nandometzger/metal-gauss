@@ -346,7 +346,7 @@ def test_the_ramp_notice_is_only_for_a_start_active_the_user_gave(tmp_path, monk
     _main(monkeypatch, *init, "--start-active", "50")
     assert "--start-active" not in capsys.readouterr().out, "they agree"
     assert _main(monkeypatch, "--blender", "x", "--budget", "300000")["start_active"] \
-        == 150_000, "the default is still 150k"
+        == 50_000, "a big budget still starts at 50k"
 
 
 @pytest.mark.parametrize("name, content", [("nope.ply", None), ("junk.ply", b"junk"),

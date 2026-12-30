@@ -1324,9 +1324,10 @@ def main():
     ap.add_argument("--grow", action="store_true", default=True)
     ap.add_argument("--no-grow", dest="grow", action="store_false")
     ap.add_argument("--start-active", type=int, default=None,
-                    help="splats active at step 1 under --grow (default 150000, "
-                         "clamped to the budget); an --init-ply run starts at the "
-                         "file's count instead")
+                    help="splats active at step 1 under --grow (default half the "
+                         "budget, at most 50000; a value above the budget is "
+                         "clamped); an --init-ply run starts at the file's count "
+                         "instead")
     ap.add_argument("--grow-until-frac", type=float, default=0.7)
     ap.add_argument("--relocate-until-frac", type=float, default=0.85)
     # LichtFeld's steps_scaler: scale EVERY schedule together so a short run is
@@ -1457,8 +1458,6 @@ def main():
         import_viser()                  # before a scene load, not after it
     budget_was_auto = args.budget is None
     start_active_given = args.start_active is not None
-    if not start_active_given:
-        args.start_active = 150_000
     if args.num_downscales is None:
         args.num_downscales = 0 if args.init_ply else 2
         if args.init_ply:

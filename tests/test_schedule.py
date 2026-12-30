@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from metal_gauss.schedule import (EXACT_CULL_TAU, cull_tau, format_duration, remaining_s,
-                                   resolve_training_schedule)
+from metal_gauss.schedule import (EXACT_CULL_TAU, cull_tau, default_start_active,
+                                   format_duration, remaining_s, resolve_training_schedule)
 
 
 def _resolve(**overrides):
@@ -182,6 +182,25 @@ def test_unit_scaler_keeps_original_defaults_and_explicit_values():
         "export_every": 43,
         "checkpoint_every": 47,
     }
+
+
+@pytest.mark.parametrize("budget, start", [(1_000_000, 50_000), (500_000, 50_000),
+                                           (300_000, 50_000), (100_000, 50_000),
+                                           (60_000, 30_000), (30_000, 15_000)])
+def test_an_unset_start_is_half_the_budget_and_never_above_50k(budget, start):
+    got = _resolve(steps_scaler=1.0, budget=budget, start_active=None)
+    assert got["start_active"] == start == default_start_active(budget)
+
+
+def test_an_unset_start_under_the_auto_budget_starts_small_too():
+    got = _resolve(steps=30_000, steps_scaler=1.0, budget=None, start_active=None)
+    assert got["budget"] == 500_000
+    assert got["start_active"] == 50_000
+
+
+def test_a_start_the_user_gave_is_kept_even_above_50k():
+    got = _resolve(steps_scaler=1.0, budget=300_000, start_active=150_000)
+    assert got["start_active"] == 150_000
 
 
 def test_steps_scaler_must_be_positive_and_finite():

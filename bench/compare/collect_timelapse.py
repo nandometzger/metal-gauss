@@ -57,7 +57,7 @@ from bench.paths import brush_bin, competitor_versions, msplat_bin  # noqa: E402
 # at 370s or 410s simply stamps DONE there.
 #
 # metal-gauss is NOT extrapolated: it runs to 15000 steps, its largest
-# benchmark row, and stamps DONE early. Past 15000 steps auto_budget ramps to
+# benchmark row, and stamps DONE early. Past 15000 steps auto_budget ramps on to
 # 500k splats and the default resolution schedule (steps // 3) stretches, so a
 # longer run is a configuration no benchmark row measured. 28000 steps was
 # tried: 500k splats, quarter resolution until step 9333, 947s, and 26 dB at 390s.
