@@ -1,7 +1,7 @@
 """Render every checkpoint from ONE held-out camera and score it.
 
 Produces the frames for the side-by-side convergence animation: a single
-camera, three implementations, indexed by wall-clock. Same camera for all three
+camera, every lane, indexed by wall-clock. Same camera for every lane
 -- comparing different viewpoints would be meaningless, and it is the kind of
 thing that is easy to get wrong silently, so the camera index is recorded in
 the output.
@@ -33,8 +33,7 @@ from metal_gauss.train import ssim as ssim_metal  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--inputs", nargs="*",
-                    default=[str(ROOT / "bench" / "results" / "timelapse.json"),
-                             str(ROOT / "bench" / "results" / "timelapse_msplat.json")])
+                    default=[str(ROOT / "bench" / "results" / "timelapse.json")])
     ap.add_argument("--scene", default=str(ROOT / "data" / "nerf_synthetic" / "lego"))
     ap.add_argument("--view", type=int, default=0,
                     help="held-out camera shown in the panels")

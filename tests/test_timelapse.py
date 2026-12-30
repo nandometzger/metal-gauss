@@ -108,3 +108,139 @@ def test_metal_gauss_lane_is_a_step_count_the_benchmark_measured():
     rows = json.loads((root / "bench/results/sweep8_sb/lego_metal-gauss.json")
                       .read_text())["rows"]
     assert ct.STEPS["metal-gauss"] in {r["iters"] for r in rows}
+
+
+# --------------------------------------------------------------------------
+# The orbit. The GIF's panels follow one camera around the scene instead of
+# holding the held-out view still; the numbers under them stay the 20-view
+# held-out averages, so only the picture moves.
+# --------------------------------------------------------------------------
+
+def _look_at_origin(p):
+    """World-to-camera (OpenCV: x right, y down, z forward) for a camera at p."""
+    import numpy as np
+    p = np.asarray(p, float)
+    z = -p / np.linalg.norm(p)
+    x = np.cross(z, [0, 0, 1.0]); x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    c2w = np.eye(4); c2w[:3, 0], c2w[:3, 1], c2w[:3, 2], c2w[:3, 3] = x, y, z, p
+    return np.linalg.inv(c2w)
+
+
+def _centre(vm):
+    import numpy as np
+    return -vm[:3, :3].T @ vm[:3, 3]
+
+
+def test_orbit_starts_at_the_held_out_camera_and_returns_to_it():
+    import numpy as np
+    from bench.compare import render_timelapse_orbit as orb
+    v0 = _look_at_origin([0.0, 2.74, 2.96])
+    np.testing.assert_allclose(orb.orbit_viewmat(v0, 0.0), v0, atol=1e-12)
+    np.testing.assert_allclose(orb.orbit_viewmat(v0, 1.0), v0, atol=1e-9)
+
+
+def test_orbit_keeps_its_distance_and_the_scene_centred():
+    import numpy as np
+    from bench.compare import render_timelapse_orbit as orb
+    v0 = _look_at_origin([0.0, 2.74, 2.96])
+    r0 = np.linalg.norm(_centre(v0))
+    for u in np.linspace(0, 1, 37):
+        vm = orb.orbit_viewmat(v0, u)
+        assert abs(np.linalg.norm(_centre(vm)) - r0) < 1e-9
+        o = vm @ np.array([0, 0, 0, 1.0])      # the origin, in camera coordinates
+        assert abs(o[0]) < 1e-9 and abs(o[1]) < 1e-9 and o[2] > 0
+        np.testing.assert_allclose(vm[:3, :3] @ vm[:3, :3].T, np.eye(3), atol=1e-9)
+
+
+def test_orbit_turns_once_about_up_and_tilts_gently():
+    import numpy as np
+    from bench.compare import render_timelapse_orbit as orb
+    v0 = _look_at_origin([0.0, 2.74, 2.96])
+    def az_el(vm):
+        c = _centre(vm)
+        return (np.degrees(np.arctan2(c[1], c[0])),
+                np.degrees(np.arcsin(c[2] / np.linalg.norm(c))))
+    az0, el0 = az_el(v0)
+    az, el = az_el(orb.orbit_viewmat(v0, 0.25))
+    assert abs(((az - az0) % 360) - 90) < 1e-6
+    els = [az_el(orb.orbit_viewmat(v0, u))[1] for u in np.linspace(0, 1, 101)]
+    assert max(abs(e - el0) for e in els) <= orb.TILT_DEG + 1e-9
+    assert max(abs(e - el0) for e in els) > orb.TILT_DEG / 2     # it does move
+
+
+def test_gif_timeline_holds_the_end_while_the_camera_keeps_moving():
+    from bench.compare import render_timelapse_gif as gif
+    ts, us = zip(*gif.timeline(frames=5, hold=3, t_end=10.0))
+    assert list(ts) == [0.0, 2.5, 5.0, 7.5, 10.0, 10.0, 10.0, 10.0]
+    assert list(us) == sorted(set(us)) and us[0] == 0.0 and us[-1] < 1.0
+
+
+def test_a_panel_shows_the_latest_checkpoint_at_its_time():
+    from bench.compare import render_timelapse_gif as gif
+    fr = [{"t": 1.0}, {"t": 3.0}, {"t": 7.0}]
+    assert gif.current(fr, 0.5) is None
+    assert gif.current(fr, 3.0) == {"t": 3.0}
+    assert gif.current(fr, 6.9) == {"t": 3.0}
+    assert gif.current(fr, 99) == {"t": 7.0}
+
+
+def test_the_page_footnote_states_no_result_it_did_not_compute():
+    """It said msplat 'finishes first and finishes worst' and placed a step in our
+    curve 'near 147 s': true of one recording, hard-coded, wrong after the next."""
+    from bench.compare import build_timelapse_page as page
+    assert "finishes worst" not in page.TEMPLATE
+    assert "147" not in page.TEMPLATE
+
+
+def test_the_page_cites_the_resolution_schedule_the_trainer_resolves():
+    from bench.compare import build_timelapse_page as page
+    from metal_gauss.schedule import resolve_training_schedule
+    steps = ct.STEPS["metal-gauss"]
+    got = resolve_training_schedule(
+        steps=steps, steps_scaler=1.0, budget=None, start_active=50_000,
+        relocate_every=100, eval_every=steps * 10, sh_warmup=1000,
+        resolution_schedule=None, filter_3d_every=0, export_every=0)
+    assert page.metal_gauss_schedule() == {"steps": steps,
+                                           "res_every": got["resolution_schedule"],
+                                           "budget": got["budget"]}
+
+
+def test_gif_palette_swatch_holds_every_colour_the_ui_draws():
+    """The GIF has one shared palette. Built from moving panels alone, it gave
+    LichtFeld's teal bar to grey and Brush's magenta to red."""
+    from bench.compare import render_timelapse_gif as gif
+    im = gif.palette_swatch(972, 338)
+    have = {c for _, c in im.getcolors(maxcolors=1 << 16)}
+    for c in list(gif.COL.values()) + [gif.BG, gif.PANEL, gif.INK, gif.DIM]:
+        assert c in have
+
+
+def test_gif_lane_colour_check_catches_a_drifted_bar():
+    from PIL import Image
+    from bench.compare import render_timelapse_gif as gif
+    P, pad = 180, 12
+    W = pad + (P + pad) * len(gif.LANES)
+    im = Image.new("RGB", (W, 338), gif.BG)
+    for j, (key, _) in enumerate(gif.LANES):
+        x = pad + j * (P + pad)
+        im.paste(gif.COL[key], (x, 62, x + P, 66))
+    assert gif.lane_colour_errors(im, P, pad) == []
+    im.paste((128, 128, 128), (pad + 2 * (P + pad), 62, pad + 2 * (P + pad) + P, 66))
+    assert [k for k, _ in gif.lane_colour_errors(im, P, pad)] == ["lichtfeld"]
+
+
+def test_recorded_builds_name_home_as_a_tilde(monkeypatch, tmp_path):
+    """Committed results say ~/third_party/..., never the recording machine's home."""
+    monkeypatch.setattr(ct.Path, "home", lambda: tmp_path)
+    got = ct.portable({"brush": {"bin": f"{tmp_path}/third_party/brush/brush_app",
+                                 "tag": "v0.3.0"}, "n": 3})
+    assert got == {"brush": {"bin": "~/third_party/brush/brush_app", "tag": "v0.3.0"}, "n": 3}
+
+
+def test_the_frames_renderer_reads_only_the_one_recording():
+    """timelapse_msplat.json was a separate msplat recording; msplat is now a lane
+    of timelapse.json, and reading both would show two msplat runs as one lane."""
+    import inspect
+    from bench.compare import render_timelapse
+    assert "timelapse_msplat" not in inspect.getsource(render_timelapse)

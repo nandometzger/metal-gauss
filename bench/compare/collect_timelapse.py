@@ -153,6 +153,18 @@ def collect_lichtfeld(scene_ns: str, steps: int, outdir: Path) -> list[dict]:
     return rows
 
 
+def portable(obj):
+    """obj with this machine's home directory written as ~, as committed results say it."""
+    home = str(Path.home())
+    if isinstance(obj, dict):
+        return {k: portable(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [portable(v) for v in obj]
+    if isinstance(obj, str) and (obj == home or obj.startswith(home + "/")):
+        return "~" + obj[len(home):]
+    return obj
+
+
 def collect(impl: str, scene: Path, scene_ns: str, steps: int, every: int,
             outdir: Path, res: int) -> list[dict]:
     outdir.mkdir(parents=True, exist_ok=True)
@@ -255,7 +267,7 @@ def main():
              "config": {"scene": scene.name, "steps_per_impl": used,
                         "wall_budget_s": None if a.steps else WALL_BUDGET_S,
                         "frames": a.frames, "resolution": a.res,
-                        "builds": competitor_versions()},
+                        "builds": portable(competitor_versions())},
              "rows": allrows}, indent=2, default=str))
     print(f"\n-> {a.out}")
 

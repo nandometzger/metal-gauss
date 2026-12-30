@@ -1,941 +1,1178 @@
 {
   "schema": 1,
   "env": {
-    "git": "124a4c3",
+    "git": "1a3a3fe",
     "dirty": true,
     "torch": "2.13.0",
-    "platform": "macOS-26.5.2-arm64-arm-64bit",
-    "machine": "arm64"
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "chip": "Apple M5",
+    "model": "Mac17,3",
+    "memory_gb": 24
   },
   "config": {
     "scene": "lego",
     "steps_per_impl": {
       "metal-gauss": 15000,
-      "msplat-ladder": 19000,
-      "brush": 7000,
-      "spirula": 5500
+      "spirula": 7000,
+      "lichtfeld-ladder": 2000,
+      "msplat-ladder": 20000,
+      "brush": 10000
     },
     "wall_budget_s": 390,
-    "every": 250,
-    "resolution": 800
+    "frames": 60,
+    "resolution": 800,
+    "builds": {
+      "brush": {
+        "bin": "~/third_party/brush/brush-app-aarch64-apple-darwin/brush_app",
+        "installed_at": "2026-09-05T09:47:49",
+        "source": "https://github.com/ArthurBrussee/brush/releases/download/v0.3.0/brush-app-aarch64-apple-darwin.tar.xz",
+        "tag": "v0.3.0"
+      },
+      "lichtfeld": {
+        "bin": "~/third_party/LichtFeld-Studio/build-macos-release/LichtFeld-Studio",
+        "branch": "dev",
+        "commit": "cdcaa3479",
+        "installed_at": "2026-12-29T07:30:52",
+        "note": "last dev commit whose upstream macOS CI built green; dev 3217995 fails to link without CUDA",
+        "source": "https://github.com/MrNeRF/LichtFeld-Studio",
+        "vcpkg": "9eec002df1cd"
+      },
+      "msplat": {
+        "bin": "~/third_party/msplat/bin/msplat-train",
+        "installed_at": "2026-09-05T09:47:33",
+        "requested": "1.1.4",
+        "version": "1.1.4"
+      },
+      "spirula": {
+        "bin": "~/third_party/spirula-studio/build/spirula",
+        "commit": "d147dabf7004",
+        "installed_at": "2026-12-28T09:35:32",
+        "source": "https://github.com/harry7557558/spirula-studio"
+      }
+    },
+    "lanes_recorded": {
+      "metal-gauss": {
+        "env": {
+          "git": "1a3a3fe",
+          "dirty": true,
+          "torch": "2.13.0",
+          "platform": "macOS-27.0.1-arm64-arm-64bit",
+          "machine": "arm64",
+          "chip": "Apple M5",
+          "model": "Mac17,3",
+          "memory_gb": 24
+        },
+        "note": "re-recorded at 15000 steps; the 28000-step lane trained a configuration no benchmark row measured"
+      },
+      "others": {
+        "env": {
+          "git": "0b85bcd",
+          "dirty": true,
+          "torch": "2.13.0",
+          "platform": "macOS-27.0.1-arm64-arm-64bit",
+          "machine": "arm64",
+          "chip": "Apple M5",
+          "model": "Mac17,3",
+          "memory_gb": 24
+        },
+        "started": "2026-12-30 04:50:45"
+      }
+    }
   },
   "rows": [
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step000250.ply",
-      "t": 12.8
+      "t": 4.6
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step000500.ply",
-      "t": 15.21
+      "t": 7.21
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step000750.ply",
-      "t": 17.2
+      "t": 9.86
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step001000.ply",
-      "t": 19.38
+      "t": 12.47
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step001250.ply",
-      "t": 21.28
+      "t": 15.03
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step001500.ply",
-      "t": 23.18
+      "t": 17.57
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step001750.ply",
-      "t": 25.08
+      "t": 20.08
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step002000.ply",
-      "t": 27.06
+      "t": 22.55
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step002250.ply",
-      "t": 29.12
+      "t": 24.99
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step002500.ply",
-      "t": 31.2
+      "t": 27.41
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step002750.ply",
-      "t": 33.23
+      "t": 29.77
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step003000.ply",
-      "t": 35.34
+      "t": 32.11
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step003250.ply",
-      "t": 37.48
+      "t": 34.4
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step003500.ply",
-      "t": 39.73
+      "t": 36.68
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step003750.ply",
-      "t": 41.93
+      "t": 38.89
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step004000.ply",
-      "t": 44.22
+      "t": 41.08
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step004250.ply",
-      "t": 46.5
+      "t": 43.19
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step004500.ply",
-      "t": 48.91
+      "t": 45.35
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step004750.ply",
-      "t": 51.29
+      "t": 47.41
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step005000.ply",
-      "t": 53.79
+      "t": 49.48
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step005250.ply",
-      "t": 57.53
+      "t": 51.78
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step005500.ply",
-      "t": 61.25
+      "t": 54.06
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step005750.ply",
-      "t": 64.97
+      "t": 56.37
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step006000.ply",
-      "t": 68.86
+      "t": 58.69
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step006250.ply",
-      "t": 73.06
+      "t": 61.02
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step006500.ply",
-      "t": 77.06
+      "t": 63.4
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step006750.ply",
-      "t": 81.12
+      "t": 65.77
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step007000.ply",
-      "t": 85.16
+      "t": 68.18
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step007250.ply",
-      "t": 89.24
+      "t": 70.6
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step007500.ply",
-      "t": 93.41
+      "t": 73.07
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step007750.ply",
-      "t": 97.6
+      "t": 75.52
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step008000.ply",
-      "t": 101.9
+      "t": 78.02
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step008250.ply",
-      "t": 106.18
+      "t": 80.5
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step008500.ply",
-      "t": 110.56
+      "t": 83.03
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step008750.ply",
-      "t": 114.93
+      "t": 85.57
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step009000.ply",
-      "t": 119.38
+      "t": 88.14
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step009250.ply",
-      "t": 123.89
+      "t": 90.7
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step009500.ply",
-      "t": 128.5
+      "t": 93.31
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step009750.ply",
-      "t": 133.09
+      "t": 95.94
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step010000.ply",
-      "t": 137.77
+      "t": 98.65
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step010250.ply",
-      "t": 147.08
+      "t": 103.88
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step010500.ply",
-      "t": 156.52
+      "t": 109.23
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step010750.ply",
-      "t": 166.1
+      "t": 114.72
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step011000.ply",
-      "t": 175.92
+      "t": 120.46
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step011250.ply",
-      "t": 185.31
+      "t": 126.45
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step011500.ply",
-      "t": 194.87
+      "t": 132.72
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step011750.ply",
-      "t": 205.49
+      "t": 139.15
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step012000.ply",
-      "t": 215.98
+      "t": 145.78
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step012250.ply",
-      "t": 225.52
+      "t": 152.75
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step012500.ply",
-      "t": 234.86
+      "t": 160.35
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step012750.ply",
-      "t": 245.23
+      "t": 167.78
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step013000.ply",
-      "t": 255.05
+      "t": 174.98
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step013250.ply",
-      "t": 264.32
+      "t": 182.23
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step013500.ply",
-      "t": 273.56
+      "t": 189.76
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step013750.ply",
-      "t": 282.9
+      "t": 196.46
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step014000.ply",
-      "t": 292.13
+      "t": 204.11
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step014250.ply",
-      "t": 301.38
+      "t": 211.01
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step014500.ply",
-      "t": 310.59
+      "t": 217.33
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step014750.ply",
-      "t": 319.77
+      "t": 223.74
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.step015000.ply",
-      "t": 329.14
+      "t": 231.04
     },
     {
       "impl": "metal-gauss",
       "ply": "/tmp/timelapse/metal-gauss/mg.ply",
-      "t": 331.17
+      "t": 233.06
     },
     {
       "impl": "metal-gauss",
-      "done_at": 331.59
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0117.ply",
-      "t": 5.56
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0234.ply",
-      "t": 10.6
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0351.ply",
-      "t": 15.5
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0468.ply",
-      "t": 20.37
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0585.ply",
-      "t": 25.16
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0702.ply",
-      "t": 30.3
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0819.ply",
-      "t": 35.55
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_0936.ply",
-      "t": 40.33
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1053.ply",
-      "t": 47.73
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1170.ply",
-      "t": 52.58
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1287.ply",
-      "t": 57.8
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1404.ply",
-      "t": 62.91
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1521.ply",
-      "t": 67.87
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1638.ply",
-      "t": 72.84
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1755.ply",
-      "t": 77.88
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1872.ply",
-      "t": 82.95
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_1989.ply",
-      "t": 87.93
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2106.ply",
-      "t": 95.48
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2223.ply",
-      "t": 100.56
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2340.ply",
-      "t": 105.62
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2457.ply",
-      "t": 110.93
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2574.ply",
-      "t": 115.92
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2691.ply",
-      "t": 121.08
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2808.ply",
-      "t": 126.34
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_2925.ply",
-      "t": 131.37
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3042.ply",
-      "t": 139.04
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3159.ply",
-      "t": 144.08
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3276.ply",
-      "t": 149.2
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3393.ply",
-      "t": 154.35
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3510.ply",
-      "t": 159.53
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3627.ply",
-      "t": 164.83
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3744.ply",
-      "t": 170.11
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3861.ply",
-      "t": 175.4
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_3978.ply",
-      "t": 180.72
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4095.ply",
-      "t": 188.57
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4212.ply",
-      "t": 193.85
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4329.ply",
-      "t": 198.98
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4446.ply",
-      "t": 204.21
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4563.ply",
-      "t": 209.35
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4680.ply",
-      "t": 214.62
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4797.ply",
-      "t": 219.79
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_4914.ply",
-      "t": 225.08
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5031.ply",
-      "t": 232.96
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5148.ply",
-      "t": 238.23
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5265.ply",
-      "t": 243.5
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5382.ply",
-      "t": 248.71
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5499.ply",
-      "t": 254.12
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5616.ply",
-      "t": 259.46
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5733.ply",
-      "t": 264.69
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5850.ply",
-      "t": 270.04
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_5967.ply",
-      "t": 275.32
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6084.ply",
-      "t": 283.28
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6201.ply",
-      "t": 288.72
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6318.ply",
-      "t": 294.06
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6435.ply",
-      "t": 299.35
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6552.ply",
-      "t": 304.98
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6669.ply",
-      "t": 310.27
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6786.ply",
-      "t": 315.53
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_6903.ply",
-      "t": 320.86
-    },
-    {
-      "impl": "brush",
-      "ply": "/tmp/timelapse/brush/br_7000.ply",
-      "t": 327.8
-    },
-    {
-      "impl": "brush",
-      "done_at": 327.82
+      "done_at": 233.51
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000092.ckpt/splat.ply",
-      "t": 6.0
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000117.ply",
+      "t": 4.23
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000184.ckpt/splat.ply",
-      "t": 10.09
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000234.ply",
+      "t": 7.36
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000276.ckpt/splat.ply",
-      "t": 13.34
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000351.ply",
+      "t": 10.35
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000368.ckpt/splat.ply",
-      "t": 16.44
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000468.ply",
+      "t": 13.3
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000460.ckpt/splat.ply",
-      "t": 19.49
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000585.ply",
+      "t": 16.2
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000552.ckpt/splat.ply",
-      "t": 22.56
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000702.ply",
+      "t": 19.2
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000644.ckpt/splat.ply",
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000819.ply",
+      "t": 22.36
+    },
+    {
+      "impl": "spirula",
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000000936.ply",
       "t": 25.68
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000736.ckpt/splat.ply",
-      "t": 29.08
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001053.ply",
+      "t": 29.16
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000828.ckpt/splat.ply",
-      "t": 32.27
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001170.ply",
+      "t": 32.77
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000000920.ckpt/splat.ply",
-      "t": 35.59
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001287.ply",
+      "t": 36.55
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001012.ckpt/splat.ply",
-      "t": 38.9
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001404.ply",
+      "t": 40.44
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001104.ckpt/splat.ply",
-      "t": 42.44
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001521.ply",
+      "t": 44.53
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001196.ckpt/splat.ply",
-      "t": 46.14
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001638.ply",
+      "t": 48.79
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001288.ckpt/splat.ply",
-      "t": 49.98
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001755.ply",
+      "t": 52.6
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001380.ckpt/splat.ply",
-      "t": 53.96
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001872.ply",
+      "t": 56.23
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001472.ckpt/splat.ply",
-      "t": 58.09
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000001989.ply",
+      "t": 59.98
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001564.ckpt/splat.ply",
-      "t": 62.34
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002106.ply",
+      "t": 63.83
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001656.ckpt/splat.ply",
-      "t": 66.69
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002223.ply",
+      "t": 67.84
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001748.ckpt/splat.ply",
-      "t": 71.16
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002340.ply",
+      "t": 72.05
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001840.ckpt/splat.ply",
-      "t": 75.75
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002457.ply",
+      "t": 76.29
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000001932.ckpt/splat.ply",
-      "t": 80.54
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002574.ply",
+      "t": 80.69
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002024.ckpt/splat.ply",
-      "t": 85.43
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002691.ply",
+      "t": 85.23
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002116.ckpt/splat.ply",
-      "t": 90.53
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002808.ply",
+      "t": 89.96
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002208.ckpt/splat.ply",
-      "t": 95.76
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000002925.ply",
+      "t": 94.83
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002300.ckpt/splat.ply",
-      "t": 101.04
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003042.ply",
+      "t": 99.86
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002392.ckpt/splat.ply",
-      "t": 106.46
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003159.ply",
+      "t": 105.07
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002484.ckpt/splat.ply",
-      "t": 111.98
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003276.ply",
+      "t": 110.45
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002576.ckpt/splat.ply",
-      "t": 117.68
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003393.ply",
+      "t": 116.03
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002668.ckpt/splat.ply",
-      "t": 123.48
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003510.ply",
+      "t": 121.84
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002760.ckpt/splat.ply",
-      "t": 129.42
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003627.ply",
+      "t": 127.89
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002852.ckpt/splat.ply",
-      "t": 135.38
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003744.ply",
+      "t": 134.16
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000002944.ckpt/splat.ply",
-      "t": 141.44
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003861.ply",
+      "t": 140.7
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003036.ckpt/splat.ply",
-      "t": 147.75
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000003978.ply",
+      "t": 147.67
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003128.ckpt/splat.ply",
-      "t": 154.41
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004095.ply",
+      "t": 154.78
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003220.ckpt/splat.ply",
-      "t": 161.19
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004212.ply",
+      "t": 162.27
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003312.ckpt/splat.ply",
-      "t": 168.19
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004329.ply",
+      "t": 170.04
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003404.ckpt/splat.ply",
-      "t": 175.27
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004446.ply",
+      "t": 178.17
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003496.ckpt/splat.ply",
-      "t": 182.55
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004563.ply",
+      "t": 186.72
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003588.ckpt/splat.ply",
-      "t": 190.03
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004680.ply",
+      "t": 195.68
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003680.ckpt/splat.ply",
-      "t": 197.62
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004797.ply",
+      "t": 205.13
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003772.ckpt/splat.ply",
-      "t": 205.38
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000004914.ply",
+      "t": 215.1
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003864.ckpt/splat.ply",
-      "t": 213.31
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005031.ply",
+      "t": 225.5
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000003956.ckpt/splat.ply",
-      "t": 221.47
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005148.ply",
+      "t": 236.56
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004048.ckpt/splat.ply",
-      "t": 229.86
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005265.ply",
+      "t": 248.17
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004140.ckpt/splat.ply",
-      "t": 238.45
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005382.ply",
+      "t": 260.49
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004232.ckpt/splat.ply",
-      "t": 247.18
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005499.ply",
+      "t": 273.32
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004324.ckpt/splat.ply",
-      "t": 256.12
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005616.ply",
+      "t": 286.7
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004416.ckpt/splat.ply",
-      "t": 265.25
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005733.ply",
+      "t": 299.93
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004508.ckpt/splat.ply",
-      "t": 274.67
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005850.ply",
+      "t": 313.33
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004600.ckpt/splat.ply",
-      "t": 284.26
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000005967.ply",
+      "t": 326.84
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004692.ckpt/splat.ply",
-      "t": 294.17
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006084.ply",
+      "t": 340.11
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004784.ckpt/splat.ply",
-      "t": 304.34
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006201.ply",
+      "t": 353.63
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004876.ckpt/splat.ply",
-      "t": 314.83
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006318.ply",
+      "t": 366.97
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000004968.ckpt/splat.ply",
-      "t": 325.56
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006435.ply",
+      "t": 380.15
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005060.ckpt/splat.ply",
-      "t": 336.61
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006552.ply",
+      "t": 393.49
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005152.ckpt/splat.ply",
-      "t": 347.96
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006669.ply",
+      "t": 407.15
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005244.ckpt/splat.ply",
-      "t": 359.74
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006786.ply",
+      "t": 418.12
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005336.ckpt/splat.ply",
-      "t": 371.56
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000006903.ply",
+      "t": 429.06
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005428.ckpt/splat.ply",
-      "t": 383.65
+      "ply": "/tmp/timelapse/spirula/tl/tl_step-000007000.ply",
+      "t": 438.11
     },
     {
       "impl": "spirula",
-      "ply": "/tmp/timelapse/spirula/tl/step-000005500.ckpt/splat.ply",
-      "t": 393.12
+      "done_at": 438.14
     },
     {
-      "impl": "spirula",
-      "done_at": 393.18
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_000100.ply",
+      "t": 2.99,
+      "iters": 100
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_000250.ply",
+      "t": 11.01,
+      "iters": 250
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_000500.ply",
+      "t": 48.07,
+      "iters": 500
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_000750.ply",
+      "t": 101.16,
+      "iters": 750
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_001000.ply",
+      "t": 161.43,
+      "iters": 1000
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_001250.ply",
+      "t": 223.69,
+      "iters": 1250
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_001500.ply",
+      "t": 289.78,
+      "iters": 1500
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_001750.ply",
+      "t": 371.74,
+      "iters": 1750
+    },
+    {
+      "impl": "lichtfeld",
+      "ply": "/tmp/timelapse/lichtfeld-ladder/lf_002000.ply",
+      "t": 431.39,
+      "iters": 2000
+    },
+    {
+      "impl": "lichtfeld",
+      "done_at": 431.39
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_000100.ply",
+      "t": 1.61,
+      "iters": 100
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_000250.ply",
+      "t": 2.95,
+      "iters": 250
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_000500.ply",
+      "t": 4.28,
+      "iters": 500
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_000750.ply",
+      "t": 5.98,
+      "iters": 750
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_001000.ply",
+      "t": 8.25,
+      "iters": 1000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_001500.ply",
+      "t": 6.61,
+      "iters": 1500
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_002000.ply",
+      "t": 7.99,
+      "iters": 2000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_003000.ply",
+      "t": 11.76,
+      "iters": 3000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_004000.ply",
+      "t": 20.58,
+      "iters": 4000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_005000.ply",
+      "t": 30.23,
+      "iters": 5000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_006000.ply",
+      "t": 33.9,
+      "iters": 6000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_006900.ply",
+      "t": 49.96,
+      "iters": 6900
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_009900.ply",
+      "t": 111.12,
+      "iters": 9900
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_012100.ply",
+      "t": 157.37,
+      "iters": 12100
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_014000.ply",
+      "t": 203.85,
+      "iters": 14000
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_015700.ply",
+      "t": 241.74,
+      "iters": 15700
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_017300.ply",
+      "t": 289.25,
+      "iters": 17300
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_018700.ply",
+      "t": 326.3,
+      "iters": 18700
+    },
+    {
+      "impl": "msplat",
+      "ply": "/tmp/timelapse/msplat-ladder/ms_020000.ply",
+      "t": 378.88,
+      "iters": 20000
+    },
+    {
+      "impl": "msplat",
+      "done_at": 378.88
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_00167.ply",
+      "t": 9.57
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_00334.ply",
+      "t": 16.02
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_00501.ply",
+      "t": 22.07
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_00668.ply",
+      "t": 28.17
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_00835.ply",
+      "t": 34.23
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01002.ply",
+      "t": 42.65
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01169.ply",
+      "t": 48.69
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01336.ply",
+      "t": 55.1
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01503.ply",
+      "t": 61.12
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01670.ply",
+      "t": 67.6
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_01837.ply",
+      "t": 73.79
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02004.ply",
+      "t": 82.33
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02171.ply",
+      "t": 88.5
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02338.ply",
+      "t": 94.75
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02505.ply",
+      "t": 101.02
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02672.ply",
+      "t": 107.25
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_02839.ply",
+      "t": 113.46
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03006.ply",
+      "t": 121.89
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03173.ply",
+      "t": 128.45
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03340.ply",
+      "t": 134.61
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03507.ply",
+      "t": 140.82
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03674.ply",
+      "t": 147.07
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_03841.ply",
+      "t": 153.35
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04008.ply",
+      "t": 162.0
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04175.ply",
+      "t": 168.28
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04342.ply",
+      "t": 174.62
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04509.ply",
+      "t": 180.99
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04676.ply",
+      "t": 187.66
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_04843.ply",
+      "t": 193.99
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05010.ply",
+      "t": 202.68
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05177.ply",
+      "t": 209.04
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05344.ply",
+      "t": 215.47
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05511.ply",
+      "t": 221.95
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05678.ply",
+      "t": 228.47
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_05845.ply",
+      "t": 234.94
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06012.ply",
+      "t": 243.71
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06179.ply",
+      "t": 250.21
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06346.ply",
+      "t": 256.78
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06513.ply",
+      "t": 263.75
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06680.ply",
+      "t": 270.33
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_06847.ply",
+      "t": 276.99
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07014.ply",
+      "t": 285.87
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07181.ply",
+      "t": 292.48
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07348.ply",
+      "t": 299.15
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07515.ply",
+      "t": 305.81
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07682.ply",
+      "t": 312.51
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_07849.ply",
+      "t": 319.22
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08016.ply",
+      "t": 328.17
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08183.ply",
+      "t": 334.87
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08350.ply",
+      "t": 341.66
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08517.ply",
+      "t": 348.49
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08684.ply",
+      "t": 355.66
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_08851.ply",
+      "t": 362.33
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09018.ply",
+      "t": 371.71
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09185.ply",
+      "t": 378.43
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09352.ply",
+      "t": 385.32
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09519.ply",
+      "t": 392.2
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09686.ply",
+      "t": 399.14
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_09853.ply",
+      "t": 406.09
+    },
+    {
+      "impl": "brush",
+      "ply": "/tmp/timelapse/brush/br_10000.ply",
+      "t": 414.59
+    },
+    {
+      "impl": "brush",
+      "done_at": 414.61
     }
   ]
 }
