@@ -28,32 +28,40 @@ Measured on one machine: **Apple M5, 24 GB, macOS 26**. Every number traces to a
 
 ## Who dominates whom
 
-Points of each competitor that metal-gauss dominates (faster **and** better), on PSNR / on
-PSNR+SSIM:
-[Brush](https://github.com/ArthurBrussee/brush) **48/48 · 48/48**,
-[msplat](https://github.com/rayanht/msplat) **70/96 · 60/96**,
-[spirula-studio](https://github.com/harry7557558/spirula-studio) **4/48 · 2/48**.
+<!-- BEGIN:dominance -->
+Runs of each trainer that a run of metal-gauss at its current defaults dominates (faster **and** better on the same scene), on PSNR / on PSNR and SSIM: [spirula-studio](https://github.com/harry7557558/spirula-studio) **34/48 · 27/48**, [LichtFeld Studio (dev)](https://github.com/MrNeRF/LichtFeld-Studio) **37/38 · 36/38**, [msplat (both variants)](https://github.com/rayanht/msplat) **75/96 · 74/96**, [Brush](https://github.com/ArthurBrussee/brush) **48/48 · 48/48**.
 
-**spirula-studio is ahead of metal-gauss at every budget.** Earlier versions of this page had it
-dominated at 45/48. Those runs trained it on the wrong background; see
-[spirula-studio](#spirula-studio).
+**metal-gauss has the best 8-scene mean at every budget from 30 s to 6 min**, and is level with spirula-studio at 15 min (33.1 against 33.0 dB, inside run-to-run noise). Given 30 min, spirula-studio is ahead: 33.5 dB against 33.1.
+<!-- END:dominance -->
+
+Earlier versions of this page had spirula-studio dominated at 45/48: those runs trained it on the
+wrong background (see [spirula-studio](#spirula-studio)). Once that was fixed it was ahead of
+metal-gauss's previous defaults at every budget, until the
+[short-budget defaults](#short-budget-defaults-2026-12-29).
 
 ## Watch it converge
 
-Four trainers, same seed cloud, each given the **same ~390 s**, running however many iterations fit.
+Five trainers on lego, same seed cloud, against one clock. Every frame of a panel is a separate
+run that had finished by then, timed from launch to exit, so a panel shows what you would have if
+you stopped at that moment, never a half-trained checkpoint of a longer run. A run that a longer
+run beat to the finish is left out. Each trainer runs its benchmark configuration at every step
+count; the camera orbits the scene.
 
 ![Side-by-side convergence against wall-clock](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/assets/timelapse.gif)
 
-| | final PSNR | first 20 dB | first 24 dB | first 27 dB |
-|---|---:|---:|---:|---:|
-| **metal-gauss** (15 k it) | **33.26** | 19.4 s | **57.5 s** | **147.1 s** |
-| Brush (7 k it) | 24.82 | 105.6 s | 270.0 s | — |
-| spirula-studio (5.5 k it) | 24.31 | 147.8 s | 371.6 s | — |
-| msplat (19 k it) | 23.33 | **7.9 s** | 58.5 s | — |
+<!-- BEGIN:timelapse -->
+| | longest run | its PSNR | best PSNR | first 25 dB | first 30 dB | first 33 dB | first 35 dB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| metal-gauss | 15,000 it, 210 s | 35.15 | 35.15 | **13 s** | **24 s** | **61 s** | **210 s** |
+| spirula-studio | 7,000 it, 378 s | **35.95** | **35.95** | 21 s | 52 s | 141 s | 248 s |
+| LichtFeld Studio (dev) | 2,000 it, 431 s | 34.21 | 34.21 | 161 s | 224 s | 372 s | — |
+| msplat | 20,000 it, 379 s | 19.13 | 24.14 | — | — | — | — |
+| Brush | 10,000 it, 321 s | 26.81 | 26.81 | 275 s | — | — | — |
 
-lego, panel at 400 px, metrics over 20 held-out views at 800 px. Build the interactive version with
-`python bench/compare/build_timelapse_page.py`. **spirula's panel and row predate its background
-fix and understate it;** they are to be re-recorded.
+*lego, PSNR over 20 held-out views at 800 px. Every frame of a lane is a separate run, timed from launch to exit; "first 30 dB" is when the first run to reach 30 dB finished, so it is only as fine as the lane's step counts. Best PSNR differs from the longest run's where a trainer got worse with more steps.*
+<!-- END:timelapse -->
+
+Build the interactive version with `python bench/compare/build_timelapse_page.py`.
 
 ## Apple-Silicon head-to-head
 
@@ -103,27 +111,35 @@ current, provenanced one**. What those measurements did establish, and what stil
 
 ![Paired per-scene margin with 95% confidence intervals](https://raw.githubusercontent.com/nandometzger/metal-gauss/main/bench/results/margin_forest.svg)
 
-Paired per scene, because every implementation ran the same 8 scenes. No interval crosses zero.
-spirula-studio is ahead on every scene at every rung shown. At 15 k it also takes 19.2 min against
-our 4.4, but the budget table shows it ahead at equal time too. metal-gauss is ahead of Brush and
-msplat on every scene.
+Paired per scene, because every implementation ran the same 8 scenes. These are equal step
+counts, not equal time: a metal-gauss step takes 1.7–4.8× less time than a spirula-studio step
+(the gap grows with its splat count) and 5.5–13× less than a LichtFeld Studio dev-build step, so
+the README's budget table is the fairer comparison. At equal steps spirula-studio is still
+slightly ahead, by 0.2–0.4 dB from 4 000 steps on (two of those three intervals include zero, the
+third ends at it) and by 1.7 dB at 500. LichtFeld's deficit at 500 steps is gone by 4 000.
+metal-gauss is ahead of Brush and msplat on every scene at every rung.
 
 These are the numbers behind the plot.
 
 <!-- BEGIN:margin -->
 | vs | iters | mean Δ | 95% CI | scenes won |
 |---|---:|---:|---|---:|
-| spirula-studio | 500 | -3.12 dB | [-3.79, -2.45] | 0/8 |
-| spirula-studio | 7,000 | -2.65 dB | [-4.15, -1.16] | 0/8 |
-| spirula-studio | 15,000 | -1.57 dB | [-2.76, -0.37] | 0/8 |
-| Brush | 500 | +8.71 dB | [+6.14, +11.28] | 8/8 |
-| Brush | 7,000 | +6.64 dB | [+4.02, +9.26] | 8/8 |
-| Brush | 15,000 | +4.99 dB | [+1.96, +8.03] | 8/8 |
-| msplat | 500 | +8.01 dB | [+6.46, +9.56] | 8/8 |
-| msplat | 7,000 | +8.40 dB | [+5.95, +10.85] | 8/8 |
-| msplat | 15,000 | +9.35 dB | [+7.04, +11.66] | 8/8 |
+| spirula-studio | 500 | -1.73 dB | [-2.50, -0.95] | 0/8 |
+| spirula-studio | 4,000 | -0.22 dB | **[-0.72, +0.29]** — includes 0 | 4/8 |
+| spirula-studio | 7,000 | -0.35 dB | **[-0.86, +0.17]** — includes 0 | 3/8 |
+| spirula-studio | 15,000 | -0.38 dB | [-0.76, -0.00] | 1/8 |
+| LichtFeld Studio (dev) | 500 | +2.43 dB | [+1.33, +3.52] | 8/8 |
+| LichtFeld Studio (dev) | 4,000 | +0.32 dB | **[-0.94, +1.58]** — includes 0 | 5/8 |
+| msplat | 500 | +9.40 dB | [+7.56, +11.24] | 8/8 |
+| msplat | 4,000 | +11.28 dB | [+8.19, +14.37] | 8/8 |
+| msplat | 7,000 | +10.70 dB | [+7.87, +13.54] | 8/8 |
+| msplat | 15,000 | +10.53 dB | [+7.75, +13.32] | 8/8 |
+| Brush | 500 | +10.10 dB | [+7.30, +12.91] | 8/8 |
+| Brush | 4,000 | +10.51 dB | [+8.14, +12.89] | 8/8 |
+| Brush | 7,000 | +8.95 dB | [+6.06, +11.83] | 8/8 |
+| Brush | 15,000 | +6.17 dB | [+2.62, +9.73] | 8/8 |
 
-*Per-scene difference across all 8 scenes, 95% CI from Student-t (df 7). A CI containing zero means the quality margin at that point is not resolved by 8 scenes, whatever the mean says.*
+*Current metal-gauss defaults minus each trainer at the same step count, per scene across all 8 scenes, 95% CI from Student-t (df 7); msplat takes its better variant per scene. A CI containing zero means the quality margin at that point is not resolved by 8 scenes, whatever the mean says. Equal steps are not equal time: see the budget table for that.*
 <!-- END:margin -->
 
 ## The short budgets, re-measured
@@ -167,8 +183,8 @@ the same load. Read on their own, they understate what a cool machine does: see
 
 ### Short-budget defaults (2026-12-29)
 
-The tables in this document and the README were measured before two learning
-rates changed: opacity from 1e-2 to 5e-2 and SH DC colour from 2.5e-3 to
+The other trainers' tables, and metal-gauss's older ones in this document, were
+measured before two learning rates changed: opacity from 1e-2 to 5e-2 and SH DC colour from 2.5e-3 to
 5e-3 (higher SH bands follow at a twentieth). They were chosen on the
 **validation** split, so the test split the tables report stays untuned, and
 each was adopted only after its paired 95% interval over the 8 scenes
@@ -216,8 +232,9 @@ ficus, chair and mic fell on the test split in December (ficus 21.46 to
 19.16), and all three now rise (ficus 22.83 to 29.18, chair 23.74 to 29.20,
 mic 26.33 to 29.38). The one cell that loses is hotdog at 15 000 steps, by
 0.23 dB in a single run, not repeated; the run-to-run noise at 15 000 steps
-has not been measured. The tables above, and the README's, still show the
-December numbers until they are rebuilt with the other trainers.
+has not been measured. The README, the 8-scene ladder below, the paired
+margins and the dominance counts above are built from these runs; the other
+tables in this document still show earlier measurements.
 
 ## The full 8-scene ladder
 
@@ -230,35 +247,41 @@ Every implementation at every rung, sorted by wall-clock. The README carries the
 | msplat (stock) | 500 | 0.07 min | 12.07 | 0.7987 |
 | msplat (stock) | 2,000 | 0.12 min | 19.47 | 0.8542 |
 | msplat (stock) | 1,000 | 0.12 min | 13.58 | 0.8113 |
-| metal-gauss | 500 | 0.15 min | 21.55 | 0.8501 |
+| metal-gauss | 500 | 0.14 min | 22.94 | 0.8749 |
+| metal-gauss | 700 | 0.16 min | 24.38 | 0.8911 |
 | spirula-studio | 500 | 0.23 min | 24.67 | 0.8826 |
 | msplat (stock) | 4,000 | 0.27 min | 19.08 | 0.8743 |
-| brush | 500 | 0.32 min | 12.84 | 0.7967 |
+| metal-gauss | 1,000 | 0.27 min | 27.63 | 0.9310 |
+| Brush | 500 | 0.32 min | 12.84 | 0.7967 |
 | msplat (scaled) | 500 | 0.35 min | 13.54 | 0.8113 |
-| metal-gauss | 1,000 | 0.37 min | 22.82 | 0.8847 |
 | spirula-studio | 1,000 | 0.44 min | 26.25 | 0.9095 |
-| brush | 1,000 | 0.57 min | 14.30 | 0.8043 |
+| metal-gauss | 2,000 | 0.49 min | 29.50 | 0.9485 |
+| Brush | 1,000 | 0.57 min | 14.30 | 0.8043 |
 | msplat (scaled) | 2,000 | 0.59 min | 18.22 | 0.8691 |
-| metal-gauss | 2,000 | 0.63 min | 26.33 | 0.9209 |
 | msplat (scaled) | 1,000 | 0.71 min | 17.58 | 0.8331 |
+| metal-gauss | 3,000 | 0.71 min | 30.84 | 0.9570 |
 | msplat (stock) | 7,000 | 0.72 min | 21.46 | 0.9087 |
+| LichtFeld Studio (dev) | 500 | 0.76 min | 20.52 | 0.8623 |
 | spirula-studio | 2,000 | 0.91 min | 29.79 | 0.9504 |
-| metal-gauss | 4,000 | 1.13 min | 28.80 | 0.9441 |
-| brush | 2,000 | 1.15 min | 18.36 | 0.8335 |
+| metal-gauss | 4,000 | 0.96 min | 31.72 | 0.9616 |
+| Brush | 2,000 | 1.15 min | 18.36 | 0.8335 |
 | msplat (scaled) | 4,000 | 1.27 min | 19.98 | 0.8972 |
-| metal-gauss | 7,000 | 1.86 min | 30.32 | 0.9547 |
+| metal-gauss | 7,000 | 1.72 min | 32.63 | 0.9665 |
 | msplat (scaled) | 7,000 | 2.22 min | 20.26 | 0.8991 |
-| brush | 4,000 | 2.45 min | 21.21 | 0.8647 |
+| Brush | 4,000 | 2.45 min | 21.21 | 0.8647 |
 | spirula-studio | 4,000 | 2.47 min | 31.94 | 0.9653 |
+| LichtFeld Studio (dev) | 1,000 | 2.70 min | 25.59 | 0.9226 |
 | msplat (stock) | 15,000 | 3.16 min | 21.38 | 0.9179 |
-| brush | 7,000 | 4.31 min | 23.68 | 0.8976 |
-| metal-gauss | 15,000 | 4.42 min | 31.93 | 0.9642 |
+| metal-gauss | 15,000 | 4.01 min | 33.11 | 0.9686 |
+| Brush | 7,000 | 4.31 min | 23.68 | 0.8976 |
 | msplat (scaled) | 15,000 | 4.49 min | 21.50 | 0.9088 |
 | spirula-studio | 7,000 | 6.12 min | 32.97 | 0.9697 |
-| brush | 15,000 | 9.66 min | 26.93 | 0.9363 |
+| LichtFeld Studio (dev) | 2,000 | 6.74 min | 29.51 | 0.9532 |
+| Brush | 15,000 | 9.66 min | 26.93 | 0.9363 |
+| LichtFeld Studio (dev) | 4,000 | 12.89 min | 31.40 | 0.9632 |
 | spirula-studio | 15,000 | 19.16 min | 33.49 | 0.9705 |
 
-*All 8 NeRF-synthetic scenes, official 200-view test split, one evaluator, identical seed point cloud per scene, strictly sequential. metal-gauss dominates (faster **and** better on PSNR / on PSNR **and** SSIM): **48/48** / **48/48** of Brush, **4/48** / **2/48** of spirula-studio, **70/96** / **60/96** of msplat (both variants). Single runs per cell; noise floors differ per implementation AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative only. spirula's (0.15-1.27) was measured before its background fix and has not been measured again.*
+*All 8 NeRF-synthetic scenes, official 200-view test split, one evaluator, identical seed point cloud per scene, strictly sequential. metal-gauss at its current defaults dominates (faster **and** better on PSNR / on PSNR **and** SSIM): **34/48** / **27/48** of spirula-studio, **37/38** / **36/38** of LichtFeld Studio (dev), **75/96** / **74/96** of msplat (both variants), **48/48** / **48/48** of Brush. LichtFeld's 7,000- and 15,000-step runs stopped after 3 scenes and are not averaged, but are counted. Single runs per cell; noise floors differ per implementation AND per scene (see NEGATIVE_RESULTS.md): metal-gauss 0.22 dB, Brush 0.74, msplat up to 3.35 -- msplat's counts are indicative only. spirula's (0.15-1.27) was measured before its background fix and LichtFeld's not at all.*
 <!-- END:pareto-scenes -->
 
 ## lego, as a worked example
@@ -503,9 +526,8 @@ upper bound — use it to compare phases, not to predict wall-clock.
 - msplat is **1.3–1.8× faster per step**. Our fixed startup was ~8.4 s, fell to ~3 s on
   2026-09-05 and is **1.3 s** now (`bench/results/startup_warm.json`). Of the 8.4 s, 6.1 s was
   decoding PNGs, and 4.1 s of that decoded the 200 held-out views a run without evaluation never
-  reads. The metal-gauss rows of the README's budget table were re-measured after the September
-  change; its competitor rows were not, and predate it. The short budgets were re-measured for
-  metal-gauss and msplat together on 2026-12-27: see
+  reads. Every row of the README's budget table was measured in December, after that change. The
+  short budgets were first re-measured for metal-gauss and msplat together on 2026-12-27: see
   [The short budgets, re-measured](#the-short-budgets-re-measured).
 - The September re-measurement moved the **1 min** budget by +0.5 dB and nothing else, and
   **do not lean on that +0.5 dB**. It comes from three scenes whose 2 000-iteration rung cleared 60 s by 0.5, 0.9 and
@@ -593,13 +615,16 @@ zero callers) survived as long as they did.
 
 | script | purpose |
 |---|---|
-| `bench/compare/sweep8.py` | the 8-scene x 4-implementation sweep; resumable, skips completed cells |
+| `bench/compare/sweep8.py` | the 8-scene sweep over all five trainers; resumable, skips completed cells |
 | `bench/compare/pareto.py` | one implementation across the iteration ladder on one scene |
 | `bench/compare/run_spirula.py` | spirula-studio driver (viewer disabled, seed cloud matched) |
 | `bench/compare/variance.py` | repeat one configuration N times; reports mean, stdev, range |
 | `bench/compare/plot_pareto_scenes.py` | the Pareto SVG; `--scenes lego` for the single-scene version |
-| `bench/compare/collect_timelapse.py` | checkpoints from all four trainers on an equal wall-clock budget |
-| `bench/compare/render_timelapse.py` | scores those checkpoints into a frames JSON |
+| `bench/compare/run_lichtfeld.py` | LichtFeld Studio driver (white background, photo corrections off) |
+| `bench/compare/plot_margin.py` | the paired-margin forest plot |
+| `bench/compare/collect_timelapse.py` | the timelapse: a ladder of finished runs per trainer, each timed from launch to exit |
+| `bench/compare/render_timelapse.py` | scores those runs into a frames JSON |
+| `bench/compare/render_timelapse_orbit.py` | renders each frame's run from the orbiting camera |
 | `bench/compare/build_timelapse_page.py` | the interactive timelapse page |
 | `bench/compare/render_timelapse_gif.py` | the README GIF and MP4 |
 | `bench/compare/blender_to_nerfstudio.py` | stage a scene for msplat/spirula with a deterministic seed cloud |

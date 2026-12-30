@@ -15,52 +15,32 @@ there is a large one.
 from __future__ import annotations
 
 import argparse
-import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCENES = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
-COMP = [("spirula", "spirula-studio", "#3F6B4A", "#8FB894"),
-        ("brush", "Brush", "#6A4F6E", "#BC9FB8"),
-        ("msplat", "msplat", "#26697A", "#7FBECB")]
-RUNGS = [500, 7000, 15000]
-W, H = 880, 352
+sys.path.insert(0, str(ROOT))
+from bench import readme_tables as rt  # noqa: E402
+from bench.compare.plot_pareto_scenes import SERIES  # noqa: E402
+
+# One colour class per trainer, in the README's column order, in the same
+# colours as the Pareto figure and the timelapse.
+COLUMNS = [c for c, _ in rt.FRONT[1:]]
+COLOUR = {c: next((s.light, s.dark) for s in SERIES if s.column == c) for c in COLUMNS}
+W = 880
 # R is wide because the right-hand annotation carries the words
 # "crosses 0", which is the single most important thing on this chart.
-L, R, T, B = 168, 168, 52, 46
+L, R, T, B = 200, 168, 52, 46
+ROW = 28
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sweep", default=str(ROOT / "bench/results/sweep8_v2"))
     ap.add_argument("--out", default=str(ROOT / "bench/results/margin_forest.svg"))
-    a = ap.parse_args()
-    root = Path(a.sweep)
-
-    def best(scene, key, iters):
-        keys = ["msplat-stock", "msplat-scaled"] if key == "msplat" else [key]
-        vals = []
-        for k in keys:
-            f = root / f"{scene}_{k}.json"
-            if not f.exists():
-                continue
-            vals += [r["psnr"] for r in json.loads(f.read_text())["rows"]
-                     if r.get("ok") and r.get("psnr") is not None and r["iters"] == iters]
-        return max(vals) if vals else None
-
-    rows = []
-    for key, label, cl, cd in COMP:
-        for n in RUNGS:
-            d = [best(s, "metal-gauss", n) - best(s, key, n) for s in SCENES
-                 if best(s, "metal-gauss", n) is not None and best(s, key, n) is not None]
-            if len(d) != len(SCENES):
-                continue
-            m = sum(d) / len(d)
-            var = sum((x - m) ** 2 for x in d) / (len(d) - 1)
-            sem = (var / len(d)) ** 0.5
-            rows.append({"label": label, "n": n, "cl": cl, "cd": cd, "m": m,
-                         "lo": m - 2.365 * sem, "hi": m + 2.365 * sem,
-                         "won": sum(1 for x in d if x > 0)})
+    a = ap.parse_args(argv)
+    # The same rows as the margin table in docs/BENCHMARKS.md.
+    rows = rt.margin_rows()
+    H = T + B + ROW * len(rows)
 
     lo = min(r["lo"] for r in rows) - 1
     hi = max(r["hi"] for r in rows) + 1
@@ -74,18 +54,21 @@ def main() -> None:
          '<style>',
          '  .bg{fill:#ffffff} .gr{stroke:#e8eaee} .zero{stroke:#8b929c}',
          '  .tx{fill:#3c4149} .ti{fill:#141920} .warn{fill:#8A5A00}',
+         # Light series colours BEFORE the @media block: same specificity, so
+         # the later rule wins, and after it they overrode the dark ones.
+         *[f'  .c{i}{{stroke:{COLOUR[c][0]};fill:{COLOUR[c][0]}}}'
+           for i, c in enumerate(COLUMNS)],
          '  @media (prefers-color-scheme: dark){',
          '    .bg{fill:#0f1216} .gr{stroke:#20252c} .zero{stroke:#6b727c}',
          '    .tx{fill:#98a0aa} .ti{fill:#e9e6df} .warn{fill:#D9B94E}',
-         '    .c0{stroke:#8FB894;fill:#8FB894} .c1{stroke:#BC9FB8;fill:#BC9FB8}',
-         '    .c2{stroke:#7FBECB;fill:#7FBECB}',
-         '  }']
-    for i, (_, _, cl, _) in enumerate(COMP):
-        o.append(f'  .c{i}{{stroke:{cl};fill:{cl}}}')
-    o.append('</style>')
+         *[f'    .c{i}{{stroke:{COLOUR[c][1]};fill:{COLOUR[c][1]}}}'
+           for i, c in enumerate(COLUMNS)],
+         '  }',
+         '</style>']
     o.append(f'<rect class="bg" width="{W}" height="{H}"/>')
     o.append(f'<text class="ti" x="14" y="22" font-size="13" font-weight="700">'
-             f'metal-gauss minus competitor, paired per scene (n=8)</text>')
+             f'metal-gauss (current defaults) minus each trainer at the same step count, '
+             f'paired per scene (n=8)</text>')
 
     for v in range(int(lo) + 1, int(hi) + 1, 2):
         o.append(f'<line class="gr" x1="{X(v):.1f}" y1="{T-6}" x2="{X(v):.1f}" y2="{H-B+4}"/>')
@@ -99,9 +82,8 @@ def main() -> None:
     o.append(f'<text class="tx" x="{(L+W-R)/2:.0f}" y="{H-10}" font-size="11.5" '
              f'text-anchor="middle">PSNR advantage (dB), 95% CI</text>')
 
-    ci_idx = {lbl: i for i, (_, lbl, _, _) in enumerate(COMP)}
     for i, r in enumerate(rows):
-        y, c = Y(i), ci_idx[r["label"]]
+        y, c = Y(i), COLUMNS.index(r["column"])
         crosses = r["lo"] <= 0 <= r["hi"]
         o.append(f'<text class="ti" x="{L-12}" y="{y+4:.1f}" font-size="11.5" '
                  f'text-anchor="end">{r["label"]} @ {r["n"]//1000 if r["n"]>=1000 else r["n"]}'
