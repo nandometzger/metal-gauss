@@ -21,10 +21,11 @@ uv pip install --python .venv/bin/python -e ".[bench,train]" pytest lpips scikit
 .venv/bin/python -m pytest -q          # needs an Apple GPU
 ```
 
-The `metal` job in `.github/workflows/checks.yml` is opt-in during its initial
-evaluation. It uses the hosted `macos-15` arm64 runner. A repository variable
-named `METAL_GAUSS_ENABLE_MPS_CI` set to `true` enables it for pull requests;
-the `run_metal` workflow-dispatch input enables a one-off run. The job checks
+The `metal` job in `.github/workflows/checks.yml` runs on every push to `main`
+and every pull request, forks included. It uses the hosted `macos-15` arm64
+runner; the `run_metal` workflow-dispatch input enables a one-off manual run.
+If the job is cancelled before it runs a step, the hosted runner never picked
+it up: re-run it. The job checks
 that the runner is `arm64`, verifies that PyTorch can see MPS, installs the
 complete test dependencies, and runs all tests. It contains no timing
 benchmarks.

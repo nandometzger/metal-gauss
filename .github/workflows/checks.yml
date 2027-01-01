@@ -1,4 +1,4 @@
-# The provenance job below is deliberately CPU-only. The opt-in Metal job is
+# The provenance job below is deliberately CPU-only. The Metal job is
 # kept separate because it needs a hosted Apple GPU and runtime Metal 3
 # compilation.
 #
@@ -51,12 +51,13 @@ jobs:
 
   metal:
     name: Metal kernels (Apple Silicon)
-    # Keep this opt-in while the hosted runner is being evaluated. A repository
-    # variable enables it for pull requests after the first successful trial;
-    # workflow_dispatch provides a way to run that trial before then.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.run_metal) ||
-      vars.METAL_GAUSS_ENABLE_MPS_CI == 'true'
+    # Runs on every push to main and every pull request, and on a manual run
+    # when run_metal is ticked. It used to be gated on a repository variable,
+    # but GitHub does not pass repository variables to runs for pull requests
+    # from forks, so every outside contribution skipped it. Fork runs get a
+    # read-only token and no secrets, and the repository's Actions settings make
+    # outside contributors' runs wait for a maintainer's approval.
+    if: github.event_name != 'workflow_dispatch' || inputs.run_metal
     runs-on: macos-15
     timeout-minutes: 30
     steps:
