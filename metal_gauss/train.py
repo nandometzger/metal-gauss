@@ -312,9 +312,9 @@ def sh_degree_at(step: int, sh_warmup: int, floor: int = 0) -> int:
 # torch.optim.Adam after FusedAdam became the default, kept a per-step SH cat
 # the split layout had removed, and left the pose on the GPU after render()
 # started wanting it on the host. Each time it under-reported the very lever
-# that had just landed. split_sh, make_optimizer and render_view below are the
-# single definitions both use, so a profile cannot describe an optimiser or a
-# call the trainer does not make.
+# that had just landed. The definitions bench/step_profile.py imports from this
+# file are the single definitions both use, so a profile cannot describe an
+# optimiser or a call the trainer does not make.
 
 def split_sh(p: dict) -> dict:
     """DC band and bands 1+ as separate leaves, for their different LRs."""
