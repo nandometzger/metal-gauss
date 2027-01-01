@@ -20,10 +20,12 @@ from metal_gauss.io import load_splats, save_splats
 def _format_size(size: int) -> str:
     if size < 1_000:
         return f"{size} B"
-    if size < 1_000_000:
-        return f"{size / 1e3:.1f} kB"
-    if size < 1_000_000_000:
-        return f"{size / 1e6:.1f} MB"
+    # Pick the unit from the rounded value, so 999,950 B prints "1.0 MB" and
+    # not "1000.0 kB".
+    for scale, unit in ((1e3, "kB"), (1e6, "MB")):
+        shown = f"{size / scale:.1f}"
+        if float(shown) < 1_000:
+            return f"{shown} {unit}"
     return f"{size / 1e9:.1f} GB"
 
 

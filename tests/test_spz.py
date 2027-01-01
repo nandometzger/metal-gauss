@@ -351,8 +351,13 @@ def test_convert_reports_small_file_sizes(tmp_path, capsys):
     (0, "0 B"),
     (999, "999 B"),
     (1_000, "1.0 kB"),
+    # The unit follows the rounded value: no "1000.0 kB" just under a threshold.
+    (999_949, "999.9 kB"),
+    (999_950, "1.0 MB"),
     (1_000_000, "1.0 MB"),
     (141_600_000, "141.6 MB"),
+    (999_949_999, "999.9 MB"),
+    (999_950_000, "1.0 GB"),
     (1_000_000_000, "1.0 GB"),
 ])
 def test_convert_size_units(size, expected):
