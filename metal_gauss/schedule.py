@@ -242,17 +242,6 @@ def auto_budget(steps: int) -> int:
         # scene where the effect is weakest (+0.14 dB at 500 against +8.01 on
         # mic). Capacity effects here vary several-fold between scenes.
         return 30_000
-
-
-# ------------------------------------------------- shared step (see note)
-
-# bench/step_profile.py drifted from this file THREE times -- it profiled
-# torch.optim.Adam after FusedAdam became the default, kept a per-step SH cat
-# the split layout had removed, and left the pose on the GPU after render()
-# started wanting it on the host. Each time it under-reported the very lever
-# that had just landed. The construction below is the single definition both
-# use, so a profile cannot describe an optimiser or a call the trainer does not
-# make.
     if steps <= 10_000:
         return 100_000
     if steps <= 15_000:
