@@ -722,7 +722,16 @@ def table_raster(fn: str = "stages_latest.json") -> str:
 def table_step_profile(fn: str = "step_profile_600000_270.json") -> str:
     """Per-phase cost of one training step."""
     d = load(fn)
-    med, total = d["median_ms"], d["total_ms"]
+    med, total = dict(d["median_ms"]), d["total_ms"]
+    # Profiles from before relocation was timed have no such block, and say nothing.
+    rel, note = d.get("relocation"), ""
+    if rel and rel["amortized_ms"] is not None:
+        med["relocation"] = rel["amortized_ms"]
+        total += rel["amortized_ms"]
+        note = (f" `relocation` is the mean of {rel['firings']} scheduled firings over "
+                f"its {rel['period']}-step period; the other rows are medians.")
+    elif rel:
+        note = " Relocation was not measured and is not in the total."
     lines = ["| phase | ms | share |", "|---|---:|---:|"]
     for k, v in sorted(med.items(), key=lambda kv: -kv[1]):
         lines.append(f"| {k} | {v:.1f} | {100 * v / total:.0f} % |")
@@ -735,7 +744,7 @@ def table_step_profile(fn: str = "step_profile_600000_270.json") -> str:
                   f"the total is an upper bound: compare phases with it, do not "
                   f"predict wall-clock. **`backward` is the whole autograd pass** "
                   f"— raster, projection/SH and loss backward together — not the "
-                  f"raster backward alone. Built from `{env.get('git', '?')}`.*"]
+                  f"raster backward alone.{note} Built from `{env.get('git', '?')}`.*"]
     return "\n".join(lines)
 
 

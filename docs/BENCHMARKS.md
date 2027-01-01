@@ -507,6 +507,9 @@ the float64-gradcheck **correctness oracle**, not a fallback. There is no degrad
 
 600 k gaussians @ 270×480. Phases timed with `mps.synchronize()` between them, so the total is an
 upper bound — use it to compare phases, not to predict wall-clock.
+Relocation fires once per 100 steps, and `bench/step_profile.py` now times it separately as the mean
+firing divided by that period. It also times the per-step gradient bookkeeping that relocation samples
+by, as `grad_accum`. The profile below predates both, so it gives neither cost.
 
 <!-- BEGIN:step-profile -->
 | phase | ms | share |
