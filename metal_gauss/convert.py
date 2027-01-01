@@ -17,6 +17,16 @@ from pathlib import Path
 from metal_gauss.io import load_splats, save_splats
 
 
+def _format_size(size: int) -> str:
+    if size < 1_000:
+        return f"{size} B"
+    if size < 1_000_000:
+        return f"{size / 1e3:.1f} kB"
+    if size < 1_000_000_000:
+        return f"{size / 1e6:.1f} MB"
+    return f"{size / 1e9:.1f} GB"
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(
         prog="metal-gauss-convert",
@@ -39,7 +49,7 @@ def main(argv=None) -> None:
     else:
         save_splats(splats, dst)
     print(f"{len(splats):,} splats, SH degree {splats.sh_degree}: "
-          f"{src.stat().st_size / 1e6:.1f} MB -> {dst.stat().st_size / 1e6:.1f} MB",
+          f"{_format_size(src.stat().st_size)} -> {_format_size(dst.stat().st_size)}",
           file=sys.stderr)
 
 
