@@ -4,6 +4,11 @@ Times the five phases of a real training step separately, with an explicit
 mps.synchronize() between each so the async queue cannot smear one phase's
 cost into the next. Reports quality NEVER -- this is a timing run.
 
+Relocation is timed on its own. It fires once per --relocate-every steps, so a
+median over steps drops it; the run continues past the --iters phase window
+until --relocations scheduled firings have been timed, and reports their mean
+divided by the period.
+
     python bench/step_profile.py --budget 600000 --res 270
 """
 from __future__ import annotations
@@ -43,6 +48,20 @@ def sync():
     torch.mps.synchronize()
 
 
+# Fewer timed firings than this is not a mean worth amortising.
+MIN_FIRINGS = 2
+
+
+def _int_at_least(low: int):
+    def parse(text: str) -> int:
+        value = int(text)
+        if value < low:
+            raise argparse.ArgumentTypeError(f"must be at least {low}, got {value}")
+        return value
+    parse.__name__ = "int"      # argparse names the type in its errors
+    return parse
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blender", default=None,
@@ -53,11 +72,16 @@ def main():
                          "of the pixel count on different geometry.")
     ap.add_argument("--colmap", default=DEF_COLMAP)
     ap.add_argument("--images", default=DEF_IMAGES)
-    ap.add_argument("--budget", type=int, default=600_000)
-    ap.add_argument("--res", type=int, default=270)
-    ap.add_argument("--iters", type=int, default=30)
-    ap.add_argument("--warmup", type=int, default=40)
-    ap.add_argument("--relocate-every", type=int, default=100,
+    ap.add_argument("--budget", type=_int_at_least(1), default=600_000)
+    ap.add_argument("--res", type=_int_at_least(1), default=270)
+    ap.add_argument("--iters", type=_int_at_least(1), default=30,
+                    help="timed steps behind the per-phase medians")
+    ap.add_argument("--warmup", type=_int_at_least(0), default=40)
+    ap.add_argument("--relocations", type=_int_at_least(0), default=5,
+                    help="scheduled relocation firings to time after warmup; the run "
+                         "is extended past --iters to reach them. 0 does not extend, "
+                         "and relocation is then usually reported as not measured")
+    ap.add_argument("--relocate-every", type=_int_at_least(1), default=100,
                     help="must match the trainer: relocating every step perturbs "
                          "scales and inflates every downstream phase")
     ap.add_argument("--out", default=None)
@@ -88,19 +112,28 @@ def main():
                          selective_groups=args.selective_adam_groups,
                          selective_steps=args.selective_adam_steps)
 
-    # mcmc is amortised: relocate fires once per relocate_every steps, so its
-    # per-step share is the amortised mean, not the cost of a relocate step.
+    # Per-step phases only. Relocation is not in "mcmc" (that is the SGLD noise):
+    # it is timed per firing below, because a median over steps drops it.
     t = {k: [] for k in ("render_fwd", "loss_fwd", "backward", "adam", "mcmc")}
+    reloc = {"steps": [], "moved": [], "ms": []}
     views = scene.train
+
+    # Steps count from 1, as in the trainer, so relocation fires at the same
+    # steps: 100, 200, ... and never before any training.
+    steps = args.warmup + args.iters
+    if args.relocations:
+        first = (args.warmup // args.relocate_every + 1) * args.relocate_every
+        steps = max(steps, first + (args.relocations - 1) * args.relocate_every)
 
     # Warmup here doubles as the GPU clock ramp -- see the note in
     # bench/quick.py. With --warmup 8 the first timed steps run at boost clock
     # and under-report a sustained run; at 270p a step is ~50 ms so 40 warmup
     # steps is the ~2 s needed to settle.
-    for i in range(args.iters + args.warmup):
+    for i in range(steps):
+        step = i + 1
         v = views[i % len(views)]
         H, W = v.image.shape[:2]
-        rec = i >= args.warmup
+        rec = args.warmup < step <= args.warmup + args.iters
 
         sync(); t0 = time.perf_counter()
         rgb, alpha, info = render_view(p, v, active)
@@ -122,9 +155,17 @@ def main():
 
         with torch.no_grad():
             add_noise(p, 2e-4 * extent, 4e4, active=active)
-            if i % args.relocate_every == 0:
-                relocate(p, opt=opt, active=active)
         sync(); t5 = time.perf_counter()
+
+        if step % args.relocate_every == 0:
+            with torch.no_grad():
+                # sample_position: the trainer's default placement.
+                moved = relocate(p, opt=opt, active=active, sample_position=True)
+            sync(); t6 = time.perf_counter()
+            if step > args.warmup:
+                reloc["steps"].append(step)
+                reloc["moved"].append(int(moved))
+                reloc["ms"].append((t6 - t5) * 1e3)
 
         if rec:
             t["render_fwd"].append((t1 - t0) * 1e3)
@@ -139,7 +180,19 @@ def main():
     print(f"{'phase':<12} {'ms':>8} {'share':>8}")
     for k, v in sorted(med.items(), key=lambda kv: -kv[1]):
         print(f"{k:<12} {v:8.2f} {100 * v / total:7.1f}%")
-    print(f"{'TOTAL':<12} {total:8.2f}")
+    print(f"{'TOTAL':<12} {total:8.2f}   (medians, without relocation)")
+
+    firings = len(reloc["ms"])
+    mean = float(np.mean(reloc["ms"])) if firings else None
+    amortized = mean / args.relocate_every if firings >= MIN_FIRINGS else None
+    if amortized is None:
+        print(f"relocation NOT MEASURED: {firings} firing(s) timed after warmup, "
+              f"{MIN_FIRINGS} needed; raise --relocations")
+    else:
+        print(f"{'relocation':<12} {amortized:8.2f}   (mean {mean:.2f} ms over {firings} "
+              f"firings / {args.relocate_every} steps; moved {reloc['moved']})")
+        if 0 in reloc["moved"]:
+            print("  a firing that moved 0 had nothing to relocate and did almost no work")
 
     out = Path(args.out) if args.out else RESULTS / f"step_profile_{args.budget}_{args.res}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -148,6 +201,9 @@ def main():
         {"schema": 1, "env": _env(),
          "scene": (args.blender or args.colmap), "budget": active,
          "W": W, "H": H, "median_ms": med, "total_ms": total,
+         "iters": args.iters, "warmup": args.warmup,
+         "relocation": {"period": args.relocate_every, "firings": firings,
+                        "mean_ms": mean, "amortized_ms": amortized, **reloc},
          "iqr_pct": {k: float(100 * (np.percentile(v, 75) - np.percentile(v, 25))
                              / max(np.median(v), 1e-9)) for k, v in t.items()}},
         indent=2))
