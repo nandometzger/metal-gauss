@@ -40,6 +40,18 @@ from metal_gauss.viewer import SplatBatch, TrainClock
 C0 = 0.28209479177387814
 
 
+# ------------------------------------------------- shared step (see note)
+
+# bench/step_profile.py drifted from the trainer THREE times -- it profiled
+# torch.optim.Adam after FusedAdam became the default, kept a per-step SH cat
+# the split layout had removed, and left the pose on the GPU after render()
+# started wanting it on the host. Each time it under-reported the very lever
+# that had just landed. The definitions in this file that step_profile.py
+# imports (_gaussian_kernel, init_params, make_optimizer, render_view,
+# scene_extent, split_sh, ssim) are the single definition both use, so a
+# profile cannot describe an optimiser or a call the trainer does not make.
+
+
 # ---------------------------------------------------------------- SSIM (torch)
 
 def _gaussian_kernel(size: int = 11, sigma: float = 1.5, device="mps", groups: int = 15):
