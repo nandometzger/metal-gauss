@@ -1,6 +1,6 @@
 """Where does a training step actually go?
 
-Times the five phases of a real training step separately, with an explicit
+Times the six phases of a real training step separately, with an explicit
 mps.synchronize() between each so the async queue cannot smear one phase's
 cost into the next. Reports quality NEVER -- this is a timing run.
 
@@ -8,6 +8,10 @@ Relocation is timed on its own. It fires once per --relocate-every steps, so a
 median over steps drops it; the run continues past the --iters phase window
 until --relocations scheduled firings have been timed, and reports their mean
 divided by the period.
+
+Relocation samples its targets as the trainer does by default
+(--densify-weight opacity_grad). `grad_accum` is that signal's per-step cost;
+turning it into weights and clearing it happen per firing, in `relocation`.
 
     python bench/step_profile.py --budget 600000 --res 270
 """
@@ -114,9 +118,14 @@ def main():
 
     # Per-step phases only. Relocation is not in "mcmc" (that is the SGLD noise):
     # it is timed per firing below, because a median over steps drops it.
-    t = {k: [] for k in ("render_fwd", "loss_fwd", "backward", "adam", "mcmc")}
+    t = {k: [] for k in ("render_fwd", "loss_fwd", "backward", "adam",
+                         "grad_accum", "mcmc")}
     reloc = {"steps": [], "moved": [], "ms": []}
     views = scene.train
+
+    # The trainer's accumulators: one row per gaussian, cleared at each firing.
+    grad_sum = torch.zeros_like(p["logit_opac"])
+    grad_hits = torch.zeros_like(p["logit_opac"])
 
     # Steps count from 1, as in the trainer, so relocation fires at the same
     # steps: 100, 200, ... and never before any training.
@@ -153,26 +162,41 @@ def main():
         opt.step(info["valid_mask"]) if args.selective_adam else opt.step()
         sync(); t4 = time.perf_counter()
 
+        # As in the trainer: after the optimizer step, on every step, warmup
+        # included. A step with no gradient counts no views either.
+        with torch.no_grad():
+            guv = info["uv"].grad
+            if guv is not None:
+                grad_sum[:active] += guv.norm(dim=1)
+                grad_hits[:active] += info["valid_mask"].to(grad_sum.dtype)
+        sync(); t5 = time.perf_counter()
+
         with torch.no_grad():
             add_noise(p, 2e-4 * extent, 4e4, active=active)
-        sync(); t5 = time.perf_counter()
+        sync(); t6 = time.perf_counter()
 
         if step % args.relocate_every == 0:
             with torch.no_grad():
-                # sample_position: the trainer's default placement.
-                moved = relocate(p, opt=opt, active=active, sample_position=True)
-            sync(); t6 = time.perf_counter()
+                # The trainer's defaults: opacity_grad weights, sampled placement.
+                avg_grad = grad_sum / grad_hits.clamp_min(1.0)
+                g = avg_grad / avg_grad.max().clamp_min(1e-12)
+                w = torch.sigmoid(p["logit_opac"]) * g
+                moved = relocate(p, opt=opt, active=active, weights=w,
+                                 sample_position=True)
+                grad_sum.zero_(); grad_hits.zero_()
+            sync(); t7 = time.perf_counter()
             if step > args.warmup:
                 reloc["steps"].append(step)
                 reloc["moved"].append(int(moved))
-                reloc["ms"].append((t6 - t5) * 1e3)
+                reloc["ms"].append((t7 - t6) * 1e3)
 
         if rec:
             t["render_fwd"].append((t1 - t0) * 1e3)
             t["loss_fwd"].append((t2 - t1) * 1e3)
             t["backward"].append((t3 - t2) * 1e3)
             t["adam"].append((t4 - t3) * 1e3)
-            t["mcmc"].append((t5 - t4) * 1e3)
+            t["grad_accum"].append((t5 - t4) * 1e3)
+            t["mcmc"].append((t6 - t5) * 1e3)
 
     med = {k: float(np.median(v)) for k, v in t.items()}
     total = sum(med.values())
@@ -192,7 +216,7 @@ def main():
         print(f"{'relocation':<12} {amortized:8.2f}   (mean {mean:.2f} ms over {firings} "
               f"firings / {args.relocate_every} steps; moved {reloc['moved']})")
         if 0 in reloc["moved"]:
-            print("  a firing that moved 0 had nothing to relocate and did almost no work")
+            print("  a firing that moved 0 still includes weight computation and accumulator reset")
 
     out = Path(args.out) if args.out else RESULTS / f"step_profile_{args.budget}_{args.res}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -203,7 +227,9 @@ def main():
          "W": W, "H": H, "median_ms": med, "total_ms": total,
          "iters": args.iters, "warmup": args.warmup,
          "relocation": {"period": args.relocate_every, "firings": firings,
-                        "mean_ms": mean, "amortized_ms": amortized, **reloc},
+                        "mean_ms": mean, "amortized_ms": amortized,
+                        "densify_weight": "opacity_grad", "sample_position": True,
+                        **reloc},
          "iqr_pct": {k: float(100 * (np.percentile(v, 75) - np.percentile(v, 25))
                              / max(np.median(v), 1e-9)) for k, v in t.items()}},
         indent=2))
