@@ -214,6 +214,20 @@ def _points_txt(path: Path) -> tuple[np.ndarray, np.ndarray]:
             np.array(rgb, np.uint8).reshape(-1, 3))
 
 
+def point_count(path: str | Path) -> int:
+    """Number of 3D points in a sparse model, without reading the model.
+
+    The .bin header is the count; a .txt model has one line per point.
+    """
+    path = Path(path)
+    if (path / "cameras.bin").exists():
+        with open(path / "points3D.bin", "rb") as f:
+            return struct.unpack("<Q", f.read(8))[0]
+    if (path / "cameras.txt").exists():
+        return sum(1 for line in _rows(path / "points3D.txt") if line.split())
+    raise FileNotFoundError(f"no COLMAP model (cameras.bin or cameras.txt) in {path}")
+
+
 def read_model(path: str | Path) -> Model:
     """Read a sparse model directory, preferring .bin like COLMAP does."""
     path = Path(path)
