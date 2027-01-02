@@ -119,7 +119,7 @@ def score(ply: Path, scene: Path, resolution: int) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scene", default=str(ROOT / "data" / "nerf_synthetic" / "lego"))
+    ap.add_argument("--scene", default="data/nerf_synthetic/lego")
     ap.add_argument("--scene-ns", default="/tmp/cmp_data/lego_ns",
                     help="same scene in Nerfstudio layout (for msplat)")
     ap.add_argument("--iters", nargs="*", type=int,
@@ -186,7 +186,11 @@ def main():
                      "rows": rows}, indent=2, default=str))
                 continue
             elif impl == "brush":
-                cmd, cwd = brush_cmd(scene, n, a.resolution, ply)
+                # Brush runs with cwd=ply.parent (/tmp/cmp_out), not ROOT, so
+                # resolve a repo-relative scene path for the subprocess while
+                # keeping `scene` relative in the output JSON.
+                brush_scene = scene if scene.is_absolute() else ROOT / scene
+                cmd, cwd = brush_cmd(brush_scene, n, a.resolution, ply)
             elif impl == "msplat":
                 # --keep-crs is REQUIRED for cross-implementation scoring.
                 # Without it msplat applies Nerfstudio's scene transform

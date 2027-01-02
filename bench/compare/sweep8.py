@@ -28,9 +28,37 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from bench.runner import require_gpu_exclusive  # noqa: E402
 
-RESULTS = ROOT / "bench" / "results" / "sweep8"
+RESULTS_REL = Path("bench/results/sweep8")
+RESULTS = ROOT / RESULTS_REL
 # Published-claim scenes first; see module docstring.
 SCENES = ["lego", "drums", "ficus", "chair", "hotdog", "materials", "mic", "ship"]
+
+
+def build_cmd(scene: str, impl: str, resolution: int) -> list[str] | None:
+    """Subprocess argv for one (scene, impl) cell, run with cwd=ROOT.
+
+    Repo-relative paths keep committed result JSONs and run logs free of the
+    caller's checkout path (including home directories).
+    """
+    ns = f"/tmp/cmp_data/{scene}_ns"
+    blender = f"data/nerf_synthetic/{scene}"
+    out = str(RESULTS_REL / f"{scene}_{impl}.json")
+    if impl in ("spirula", "lichtfeld"):
+        return [sys.executable, f"bench/compare/run_{impl}.py",
+                "--scene", blender, "--data", ns,
+                "--resolution", str(resolution), "--out", out]
+    base = [sys.executable, "bench/compare/pareto.py",
+            "--scene", blender, "--scene-ns", ns,
+            "--resolution", str(resolution), "--out", out]
+    if impl == "metal-gauss":
+        return base + ["--impls", "metal-gauss"]
+    if impl == "msplat-stock":
+        return base + ["--impls", "msplat", "--msplat-stock"]
+    if impl == "msplat-scaled":
+        return base + ["--impls", "msplat"]
+    if impl == "brush":
+        return base + ["--impls", "brush"]
+    return None
 
 
 def run(cmd: list[str], log: Path) -> tuple[bool, float]:
@@ -67,29 +95,13 @@ def main() -> None:
         return
 
     t_start = time.perf_counter()
-    for i, (scene, impl, out) in enumerate(todo, 1):
-        ns = f"/tmp/cmp_data/{scene}_ns"
-        blender = ROOT / "data" / "nerf_synthetic" / scene
-        log = RESULTS / "logs" / f"{scene}_{impl}.log"
-        if impl in ("spirula", "lichtfeld"):
-            cmd = [sys.executable, ROOT / f"bench/compare/run_{impl}.py",
-                   "--scene", blender, "--data", ns,
-                   "--resolution", a.resolution, "--out", out]
-        else:
-            base = [sys.executable, ROOT / "bench/compare/pareto.py",
-                    "--scene", blender, "--scene-ns", ns,
-                    "--resolution", a.resolution, "--out", out]
-            if impl == "metal-gauss":
-                cmd = base + ["--impls", "metal-gauss"]
-            elif impl == "msplat-stock":
-                cmd = base + ["--impls", "msplat", "--msplat-stock"]
-            elif impl == "msplat-scaled":
-                cmd = base + ["--impls", "msplat"]
-            elif impl == "brush":
-                cmd = base + ["--impls", "brush"]
-            else:
-                print(f"  unknown impl {impl}, skipped", flush=True)
-                continue
+    for i, (scene, impl, _out) in enumerate(todo, 1):
+        log_rel = RESULTS_REL / "logs" / f"{scene}_{impl}.log"
+        log = ROOT / log_rel
+        cmd = build_cmd(scene, impl, a.resolution)
+        if cmd is None:
+            print(f"  unknown impl {impl}, skipped", flush=True)
+            continue
 
         print(f"[{i}/{len(todo)}] {scene:<10} {impl:<14} ...", end="", flush=True)
         ok, wall = run(cmd, log)
@@ -101,9 +113,9 @@ def main() -> None:
         if not ok:
             # Do not abort the sweep: one implementation failing on one scene
             # is a recorded result, not a reason to lose the other 39 cells.
-            print(f"      see {log}", flush=True)
+            print(f"      see {log_rel}", flush=True)
 
-    print(f"\ndone in {(time.perf_counter()-t_start)/3600:.2f} h -> {RESULTS}")
+    print(f"\ndone in {(time.perf_counter()-t_start)/3600:.2f} h -> {RESULTS_REL}")
 
 
 if __name__ == "__main__":
