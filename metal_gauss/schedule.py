@@ -188,6 +188,30 @@ def default_start_active(budget: int) -> int:
     return max(1000, min(START_ACTIVE_CAP, budget // 2))
 
 
+def sfm_start_active(start_active: int, budget: int, n_points: int) -> int:
+    """Start of a run initialised from COLMAP: every SfM point, up to half the budget.
+
+    init_params puts the SfM points in the first rows, and the ramp activates
+    rows from the front. grow() fills each inactive row with a copy of a live
+    splat, so a point beyond `start_active` is overwritten before it is ever
+    trained. The 50k cap is for a random init (see default_start_active);
+    a real scene's points are no fog. Mip-NeRF 360 at 7,000 steps and 1M
+    splats, one run each, PSNR:
+
+        scene     SfM points   start 50k   start 150k   all points
+        kitchen      241,367       27.57        28.76        29.35
+        bonsai       206,613       29.41            -        30.79
+        counter      155,767       27.64            -        28.07
+        garden       138,766       25.85            -        26.16
+        room         112,627       30.04            -        30.39
+
+    At most half the budget, so the ramp keeps room to grow. At the 100k
+    auto budget kitchen has more points than rows, and starting all 100k
+    active scored 26.80 dB against 26.86 from 50k, 30% slower.
+    """
+    return max(start_active, min(n_points, budget // 2))
+
+
 def auto_budget(steps: int) -> int:
     """Capacity that suits the step budget.
 

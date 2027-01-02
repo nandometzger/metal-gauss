@@ -18,6 +18,7 @@ import math
 import os
 import platform
 import random
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -29,7 +30,8 @@ from metal_gauss import render
 from metal_gauss.dataset import Scene, downscaled, load_scene
 from metal_gauss.io import splat_count
 from metal_gauss.schedule import (auto_budget, format_duration,  # noqa: F401
-                                  remaining_s, resolve_training_schedule)
+                                  remaining_s, resolve_training_schedule,
+                                  sfm_start_active)
 from metal_gauss.schedule import cull_tau as cull_tau_at
 from metal_gauss.appearance import AppearanceModel
 from metal_gauss.mcmc import add_noise, grow, relocate
@@ -1526,6 +1528,23 @@ def main():
             if args.grow and start_active_given and args.start_active != kept:
                 print(f"the capacity ramp starts at the file's {kept:,} splats, "
                       f"not --start-active {args.start_active:,}")
+    if args.colmap and not args.blender and not args.init_ply and args.grow \
+            and not start_active_given:
+        # The SfM points sit in the first rows, and growth overwrites every
+        # row the ramp has not reached: start with all of them. Resolved here,
+        # before train(), so the report, the ETA and a resume all see it.
+        from metal_gauss.colmap import point_count
+        try:
+            n_points = point_count(args.colmap)
+        except (OSError, struct.error) as e:
+            ap.error(f"--colmap {args.colmap}: {e}")
+        start = sfm_start_active(args.start_active, args.budget, n_points)
+        if start != args.start_active:
+            print(f"the capacity ramp starts with all {start:,} SfM points"
+                  if start == n_points else
+                  f"the capacity ramp starts with {start:,} of the {n_points:,} SfM "
+                  f"points (half the budget)")
+            args.start_active = start
     if args.checkpoint_every and not args.checkpoint:
         ap.error("--checkpoint-every needs --checkpoint PATH to name the files")
     if ck is not None:
